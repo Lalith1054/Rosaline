@@ -1,0 +1,12 @@
+{
+  "firestore": {
+    "database": "ai-studio-android-rosaline-0a03925b-2e57-4499-ab21-a8d8ac1be2d5",
+    "rules": "firestore.rules"
+  },
+  "emulators": {
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 8085
+    }
+  }
+}

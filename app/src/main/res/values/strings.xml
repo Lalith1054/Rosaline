@@ -37,4 +37,7 @@
     <string name="snackbar_undo">Undo</string>
     <string name="snackbar_stopped">Finished \"%1$s\" after %2$d %3$s</string>
     <string name="snackbar_restarted">Started new timer for \"%1$s\"</string>
+    <string name="cd_switch_to_grid_view">Switch to grid view</string>
+    <string name="cd_switch_to_list_view">Switch to list view</string>
+    <string name="btn_restart_product_short">New Bottle</string>
 </resources>

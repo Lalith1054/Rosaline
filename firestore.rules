@@ -1,0 +1,125 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helper functions ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasOnly([
+               'name',
+               'startTimeMillis',
+               'endTimeMillis',
+               'active',
+               'tag',
+               'createdAt',
+               'updatedAt'
+             ])
+          && data.keys().hasAll([
+               'name',
+               'startTimeMillis',
+               'active',
+               'createdAt',
+               'updatedAt'
+             ])
+          && isNonEmptyString(data.name, 200)
+          && data.startTimeMillis is int
+          && data.startTimeMillis >= 0
+          && data.active is bool
+          && (!('endTimeMillis' in data) || (data.endTimeMillis is int && data.endTimeMillis >= data.startTimeMillis))
+          && (!('tag' in data) || isNonEmptyString(data.tag, 80))
+          && data.createdAt is timestamp
+          && data.createdAt <= request.time
+          && data.updatedAt is timestamp
+          && data.updatedAt <= request.time;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasOnly([
+               'selectedTheme',
+               'darkModeEnabled',
+               'countStartDayAsDayOne',
+               'githubRepo',
+               'customTags',
+               'fontScale',
+               'selectedAppIcon',
+               'email',
+               'createdAt',
+               'updatedAt'
+             ])
+          && data.keys().hasAll([
+               'selectedTheme',
+               'darkModeEnabled',
+               'countStartDayAsDayOne',
+               'githubRepo',
+               'customTags',
+               'createdAt',
+               'updatedAt'
+             ])
+          && data.selectedTheme in ['CLASSIC_WHITE', 'CHOCOLATE_MILKSHAKE', 'BREAD_OMELETTE']
+          && data.darkModeEnabled is bool
+          && data.countStartDayAsDayOne is bool
+          && isNonEmptyString(data.githubRepo, 200)
+          && data.customTags is list
+          && data.customTags.size() <= 50
+          && (!('fontScale' in data) || (data.fontScale is number && data.fontScale >= 0.85 && data.fontScale <= 1.25))
+          && (!('selectedAppIcon' in data) || data.selectedAppIcon in ['DEFAULT', 'INVERTED'])
+          && (!('email' in data) || isNonEmptyString(data.email, 320))
+          && data.createdAt is timestamp
+          && data.createdAt <= request.time
+          && data.updatedAt is timestamp
+          && data.updatedAt <= request.time;
+    }
+
+    // Per-user tracked product backups
+    match /users/{userId}/products/{productId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId)
+                    && productId.size() > 0
+                    && productId.size() <= 128
+                    && isValidProduct(incoming());
+      allow update: if isOwner(userId)
+                    && isValidProduct(incoming())
+                    && incoming().createdAt == existing().createdAt;
+      allow delete: if isOwner(userId);
+    }
+
+    // Per-user app preferences backup
+    match /users/{userId}/settings/{settingId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId)
+                    && settingId == 'preferences'
+                    && isValidSettings(incoming());
+      allow update: if isOwner(userId)
+                    && settingId == 'preferences'
+                    && isValidSettings(incoming())
+                    && incoming().createdAt == existing().createdAt;
+      allow delete: if isOwner(userId)
+                    && settingId == 'preferences';
+    }
+  }
+}

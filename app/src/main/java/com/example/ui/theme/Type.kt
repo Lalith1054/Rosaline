@@ -28,8 +28,8 @@ val Typography = Typography(
     displayLarge = TextStyle(
         fontFamily = OpenRundeFontFamily,
         fontWeight = FontWeight.Black,
-        fontSize = 46.sp,
-        lineHeight = 50.sp,
+        fontSize = 40.sp,
+        lineHeight = 44.sp,
         letterSpacing = (-0.8).sp
     ),
     displayMedium = TextStyle(
@@ -42,8 +42,8 @@ val Typography = Typography(
     headlineLarge = TextStyle(
         fontFamily = OpenRundeFontFamily,
         fontWeight = FontWeight.Black,
-        fontSize = 46.sp,
-        lineHeight = 50.sp,
+        fontSize = 40.sp,
+        lineHeight = 44.sp,
         letterSpacing = (-0.8).sp
     ),
     headlineMedium = TextStyle(

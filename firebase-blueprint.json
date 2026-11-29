@@ -1,0 +1,137 @@
+{
+  "entities": {
+    "ProductBackup": {
+      "title": "ProductBackup",
+      "description": "Cloud backup of a tracked household/personal product lifespan timer.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Display name of the tracked product (1-200 characters)."
+        },
+        "startTimeMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds when the product timer started."
+        },
+        "endTimeMillis": {
+          "type": "integer",
+          "description": "Optional epoch milliseconds when the product was finished."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the product timer is currently running."
+        },
+        "tag": {
+          "type": "string",
+          "description": "Optional category tag assigned to the product (1-80 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this cloud backup record was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this cloud backup record was last synced."
+        }
+      },
+      "required": [
+        "name",
+        "startTimeMillis",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPreferencesBackup": {
+      "title": "UserPreferencesBackup",
+      "description": "Cloud backup of the user's app theme, display settings, and custom product tags.",
+      "type": "object",
+      "properties": {
+        "selectedTheme": {
+          "type": "string",
+          "enum": [
+            "CLASSIC_WHITE",
+            "CHOCOLATE_MILKSHAKE",
+            "BREAD_OMELETTE"
+          ],
+          "description": "Selected light theme option."
+        },
+        "darkModeEnabled": {
+          "type": "boolean",
+          "description": "Whether dark mode is enabled."
+        },
+        "countStartDayAsDayOne": {
+          "type": "boolean",
+          "description": "Whether start day counts as Day 1."
+        },
+        "githubRepo": {
+          "type": "string",
+          "description": "Configured GitHub release repository slug."
+        },
+        "customTags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "User-created custom product tags (max 50)."
+        },
+        "fontScale": {
+          "type": "number",
+          "description": "User-selected typography scale multiplier (0.85 to 1.25)."
+        },
+        "selectedAppIcon": {
+          "type": "string",
+          "enum": [
+            "DEFAULT",
+            "INVERTED"
+          ],
+          "description": "Selected launcher icon style."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional signed-in Google account email."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when preferences backup was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when preferences backup was last synced."
+        }
+      },
+      "required": [
+        "selectedTheme",
+        "darkModeEnabled",
+        "countStartDayAsDayOne",
+        "githubRepo",
+        "customTags",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "google.com"
+    ]
+  },
+  "firestore": {
+    "/users/{userId}/products/{productId}": {
+      "schema": {
+        "$ref": "#/entities/ProductBackup"
+      },
+      "description": "Per-user cloud backup of tracked products for sync and reinstall restore."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/UserPreferencesBackup"
+      },
+      "description": "Per-user cloud backup of Rosaline preferences (document id: preferences)."
+    }
+  }
+}

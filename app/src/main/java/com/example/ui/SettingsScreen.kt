@@ -4,9 +4,11 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,17 +32,30 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -64,18 +79,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -86,6 +107,7 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.AppIconOption
 import com.example.data.AppThemeOption
 import com.example.data.ProductEntry
 import com.example.data.ReleaseUpdateInfo
@@ -109,13 +131,21 @@ fun SettingsScreen(
     settings: UserSettings,
     allProducts: List<ProductEntry>,
     nowMillis: Long,
+    cloudSync: CloudSyncUiState = CloudSyncUiState(),
+    flatButtonsEnabled: Boolean = false,
     onBackClick: () -> Unit,
     onSelectTheme: (AppThemeOption) -> Unit,
     onToggleDarkMode: (Boolean) -> Unit,
+    onToggleFlatButtons: (Boolean) -> Unit = {},
     onToggleCountDayOne: (Boolean) -> Unit,
+    onFontScaleChange: (Float) -> Unit = {},
+    onSelectAppIcon: (AppIconOption) -> Unit = {},
     onClearFinished: () -> Unit,
     onResetAllData: () -> Unit,
     onUpdateGithubRepo: (String) -> Unit = {},
+    onSyncWithGmail: ((String) -> Unit) -> Unit = {},
+    onRestoreFromGmail: ((String) -> Unit) -> Unit = {},
+    onDisconnectGmail: (() -> Unit) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler {
@@ -123,11 +153,15 @@ fun SettingsScreen(
     }
 
     val context = LocalContext.current
+    val hapticFeedback = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
     var showClearFinishedDialog by rememberSaveable { mutableStateOf(false) }
     var showResetAllDialog by rememberSaveable { mutableStateOf(false) }
+    var showRestoreBackupDialog by rememberSaveable { mutableStateOf(false) }
+    var footerTapCount by remember { mutableIntStateOf(0) }
+    var showEasterEggDialog by rememberSaveable { mutableStateOf(false) }
     var isCheckingUpdates by remember { mutableStateOf(false) }
     var updateResultInfo by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
     var showConfigureRepoDialog by rememberSaveable { mutableStateOf(false) }
@@ -203,6 +237,13 @@ fun SettingsScreen(
                 }
             }
         }
+        val isScrolled by remember {
+            derivedStateOf {
+                listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 4
+            }
+        }
+        val contentGraphicsLayer = rememberGraphicsLayer()
+        val headerBlurLayer = rememberGraphicsLayer()
 
         Box(
             modifier = Modifier
@@ -218,7 +259,15 @@ fun SettingsScreen(
             ) {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            contentGraphicsLayer.record {
+                                drawRect(seamBackgroundColor)
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(contentGraphicsLayer)
+                        },
                     contentPadding = PaddingValues(
                         start = 0.dp,
                         end = 0.dp,
@@ -229,6 +278,52 @@ fun SettingsScreen(
                 ) {
                     item(key = "header_expand_spacer") {
                         Spacer(modifier = Modifier.height(expandRangeDp))
+                    }
+
+                    // Card 0: Gmail Cloud Sync & Backup
+                    item(key = "section_gmail_sync") {
+                        EdgeToEdgeSettingsCard(cardColor = cardSurfaceColor) {
+                            GmailBackupSyncCardContent(
+                                cloudSync = cloudSync,
+                                onSyncClick = {
+                                    onSyncWithGmail { msg ->
+                                        coroutineScope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(
+                                                message = msg,
+                                                duration = SnackbarDuration.Short
+                                            )
+                                        }
+                                    }
+                                },
+                                onRestoreClick = {
+                                    if (allProducts.isNotEmpty()) {
+                                        showRestoreBackupDialog = true
+                                    } else {
+                                        onRestoreFromGmail { msg ->
+                                            coroutineScope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(
+                                                    message = msg,
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
+                                onDisconnectClick = {
+                                    onDisconnectGmail {
+                                        coroutineScope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(
+                                                message = "Disconnected Gmail sync. Local items kept on device.",
+                                                duration = SnackbarDuration.Short
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+                        }
                     }
 
                     // Card 1: Dark Mode (Appearance)
@@ -245,6 +340,19 @@ fun SettingsScreen(
                                 checked = settings.darkModeEnabled,
                                 onCheckedChange = onToggleDarkMode,
                                 testTag = "toggle_dark_mode"
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 8.dp),
+                                thickness = 0.6.dp,
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+                            )
+                            SettingsToggleRow(
+                                iconRes = null,
+                                title = "Flat Buttons",
+                                subtitle = "Use classic flat buttons instead of pop-out shadows",
+                                checked = flatButtonsEnabled,
+                                onCheckedChange = onToggleFlatButtons,
+                                testTag = "toggle_flat_buttons"
                             )
                         }
                     }
@@ -264,12 +372,42 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Card 3: Display Preferences
+                    // Card 3: App Icons
+                    item(key = "section_app_icons") {
+                        EdgeToEdgeSettingsCard(cardColor = cardSurfaceColor) {
+                            AppIconSelectorSection(
+                                selectedIcon = settings.selectedAppIcon,
+                                onSelectIcon = { option ->
+                                    if (option != settings.selectedAppIcon) {
+                                        onSelectAppIcon(option)
+                                        coroutineScope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(
+                                                message = "App icon switched to ${option.displayName}",
+                                                duration = SnackbarDuration.Short
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    // Card 4: Display Preferences (Font Size Slider + Day 1 Toggle)
                     item(key = "pref_day_one") {
                         EdgeToEdgeSettingsCard(cardColor = cardSurfaceColor) {
                             SettingsCardHeader(
                                 iconRes = R.drawable.ic_ms_rounded_calendar_today,
                                 title = "Display"
+                            )
+                            FontSizeSliderSection(
+                                fontScale = settings.fontScale,
+                                onFontScaleChange = onFontScaleChange
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 8.dp),
+                                thickness = 0.6.dp,
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
                             )
                             SettingsToggleRow(
                                 iconRes = null,
@@ -382,24 +520,26 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Surface(
+                                PopOutButton(
                                     onClick = {
                                         repoConfigError = null
                                         showConfigureRepoDialog = true
                                     },
                                     shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                                    containerColor = popOutLightContainerColor(),
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    border = popOutLightBorderStroke(),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                    minWidth = 0.dp,
+                                    minHeight = 36.dp,
                                     modifier = Modifier.testTag("set_release_repo_button")
                                 ) {
                                     Text(
                                         text = "Set Release Repo",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                        style = MaterialTheme.typography.labelMedium
                                     )
                                 }
-                                Surface(
+                                PopOutButton(
                                     onClick = {
                                         val repoSlug = UpdateChecker.parseRepoInput(settings.githubRepo)
                                             .ifBlank { "lalith0918/Rosaline" }
@@ -409,15 +549,17 @@ fun SettingsScreen(
                                         }
                                     },
                                     shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                                    containerColor = popOutLightContainerColor(),
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    border = popOutLightBorderStroke(),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                    minWidth = 0.dp,
+                                    minHeight = 36.dp,
                                     modifier = Modifier.testTag("open_releases_page_button")
                                 ) {
                                     Text(
                                         text = "Open Release Page",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                        style = MaterialTheme.typography.labelMedium
                                     )
                                 }
                             }
@@ -449,7 +591,7 @@ fun SettingsScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "All product timers and logs are stored locally on your device.",
+                                        text = "Stored locally on your device with optional Gmail cloud backup.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -458,52 +600,99 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Dedication Note at the bottom of the Settings page (directly on background colour, bold)
+                    // Minimal left-aligned brand signature footer (21 taps unlocks the hidden dedication note)
                     item(key = "dedication_note") {
+                        val footerInteractionSource = remember { MutableInteractionSource() }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 28.dp, bottom = 20.dp, start = 24.dp, end = 24.dp)
+                                .clickable(
+                                    interactionSource = footerInteractionSource,
+                                    indication = null,
+                                    onClick = {
+                                        val nextCount = footerTapCount + 1
+                                        if (nextCount >= 21) {
+                                            footerTapCount = 0
+                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            showEasterEggDialog = true
+                                        } else {
+                                            footerTapCount = nextCount
+                                        }
+                                    }
+                                )
+                                .padding(top = 28.dp, bottom = 32.dp, start = 24.dp, end = 24.dp)
                                 .testTag("dedication_note"),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                            horizontalAlignment = Alignment.Start,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "I created this little app especially for you, Ammu. It's my way of putting a little thought and care into the everyday things you do. Thank you for being a part of my life and making it all the more beautiful. I hope this little creation reminds you how much your presence means to me.",
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontFamily = NewsreaderFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 19.sp,
-                                    lineHeight = 28.sp
+                                text = "Rosaline",
+                                style = MaterialTheme.typography.displayLarge.copy(
+                                    fontSize = 46.sp,
+                                    lineHeight = 48.sp,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = (-1.4).sp
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f)
                             )
                             Text(
-                                text = "With love,\nAbi",
+                                text = "Crafted with Love, Abi",
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = NewsreaderFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 21.sp,
-                                    lineHeight = 27.sp
+                                    fontSize = 17.sp,
+                                    lineHeight = 22.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    letterSpacing = (-0.2).sp
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                             )
                         }
                     }
                 }
 
-                // Edge-to-edge rounded bottom sticky header card matching reference image
-                Surface(
+                // Blurred sticky header overlay matching Home Page header
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .align(Alignment.TopCenter),
-                    color = cardSurfaceColor,
-                    shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
+                        .align(Alignment.TopCenter)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(seamBackgroundColor)
+                            .clipToBounds()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .blur(
+                                    radius = 6.dp,
+                                    edgeTreatment = BlurredEdgeTreatment.Rectangle
+                                )
+                                .drawBehind {
+                                    val w = size.width.toInt()
+                                    val h = size.height.toInt()
+                                    if (w > 0 && h > 0) {
+                                        headerBlurLayer.record(size = IntSize(w, h)) {
+                                            drawRect(seamBackgroundColor)
+                                            drawLayer(contentGraphicsLayer)
+                                        }
+                                        drawLayer(headerBlurLayer)
+                                    }
+                                }
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0.0f to seamBackgroundColor.copy(alpha = 0.34f),
+                                        0.75f to seamBackgroundColor.copy(alpha = 0.28f),
+                                        1.0f to seamBackgroundColor.copy(alpha = 0.22f)
+                                    )
+                                )
+                        )
+                    }
+
                     val backButtonAlpha = (1f - collapseFraction * 1.6f).coerceIn(0f, 1f)
 
                     Box(
@@ -511,11 +700,11 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .padding(
                                 top = innerPadding.calculateTopPadding() + lerp(36.dp, 14.dp, collapseFraction),
-                                bottom = lerp(18.dp, 12.dp, collapseFraction),
-                                start = 22.dp,
-                                end = 22.dp
+                                bottom = lerp(14.dp, 10.dp, collapseFraction),
+                                start = 20.dp,
+                                end = 20.dp
                             )
-                            .height(lerp(116.dp, 48.dp, collapseFraction))
+                            .height(lerp(110.dp, 46.dp, collapseFraction))
                     ) {
                         if (backButtonAlpha > 0f) {
                             IconButton(
@@ -543,21 +732,56 @@ fun SettingsScreen(
                         Text(
                             text = "Settings.",
                             style = MaterialTheme.typography.headlineLarge.copy(
-                                fontSize = lerp(46.sp, 28.sp, collapseFraction),
-                                lineHeight = lerp(50.sp, 32.sp, collapseFraction)
+                                fontSize = lerp(40.sp, 26.sp, collapseFraction),
+                                lineHeight = lerp(44.sp, 30.sp, collapseFraction)
                             ),
                             fontWeight = FontWeight.Black,
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .offset(y = lerp(60.dp, 8.dp, collapseFraction))
+                                .offset(y = lerp(56.dp, 8.dp, collapseFraction))
                                 .testTag("settings_heading")
+                        )
+                    }
+
+                    if (isScrolled) {
+                        HorizontalDivider(
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                            thickness = 0.6.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)
                         )
                     }
                 }
             }
         }
+    }
+
+    if (showEasterEggDialog) {
+        DedicationEasterEggDialog(
+            onDismiss = { showEasterEggDialog = false }
+        )
+    }
+
+    if (showRestoreBackupDialog) {
+        ConfirmSettingsDialog(
+            title = "Restore Gmail backup?",
+            body = "This will replace your current items on this device with the backup stored in ${cloudSync.signedInEmail ?: "your Gmail account"}.",
+            confirmText = "Restore",
+            onDismiss = { showRestoreBackupDialog = false },
+            onConfirm = {
+                showRestoreBackupDialog = false
+                onRestoreFromGmail { msg ->
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(
+                            message = msg,
+                            duration = SnackbarDuration.Short
+                        )
+                    }
+                }
+            }
+        )
     }
 
     if (showClearFinishedDialog) {
@@ -684,6 +908,485 @@ private fun SettingsCardHeader(
     }
 }
 
+@Composable
+private fun GmailBackupSyncCardContent(
+    cloudSync: CloudSyncUiState,
+    onSyncClick: () -> Unit,
+    onRestoreClick: () -> Unit,
+    onDisconnectClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = if (cloudSync.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.CloudSync,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = "Gmail Backup & Sync",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    if (!cloudSync.isSignedIn) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Back up with Gmail",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Sync your tracked products and settings with your Gmail account so your backup is automatically restored whenever you reinstall Rosaline.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            PopOutButton(
+                onClick = onSyncClick,
+                enabled = !cloudSync.isSyncing,
+                shape = RoundedCornerShape(50),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("sync_gmail_button")
+            ) {
+                if (cloudSync.isSyncing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Connecting & Syncing…",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Mail,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Sync with Gmail",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
+    } else {
+        val lastSyncedLabel = remember(cloudSync.lastSyncedMillis) {
+            cloudSync.lastSyncedMillis?.let { millis ->
+                val fmt = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
+                "Last synced · ${fmt.format(Date(millis))}"
+            } ?: "Connected · Ready to back up"
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = cloudSync.signedInEmail ?: cloudSync.signedInDisplayName ?: "Connected Gmail Account",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "$lastSyncedLabel · Auto-backup enabled",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PopOutButton(
+                    onClick = onSyncClick,
+                    enabled = !cloudSync.isSyncing,
+                    shape = RoundedCornerShape(50),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("sync_now_gmail_button")
+                ) {
+                    if (cloudSync.isSyncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Syncing…",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudSync,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Sync Now",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+
+                PopOutButton(
+                    onClick = onRestoreClick,
+                    enabled = !cloudSync.isSyncing,
+                    shape = RoundedCornerShape(50),
+                    containerColor = popOutLightContainerColor(),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = popOutLightBorderStroke(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("restore_backup_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudDownload,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Restore",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+
+            PopOutButton(
+                onClick = onDisconnectClick,
+                enabled = !cloudSync.isSyncing,
+                shape = RoundedCornerShape(50),
+                containerColor = popOutLightContainerColor(),
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                border = popOutLightBorderStroke(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                minHeight = 38.dp,
+                modifier = Modifier.testTag("disconnect_gmail_button")
+            ) {
+                Text(
+                    text = "Disconnect Gmail",
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
+    }
+
+    cloudSync.errorMessage?.let { err ->
+        Text(
+            text = err,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
+    }
+}
+
+@Composable
+private fun AppIconSelectorSection(
+    selectedIcon: AppIconOption,
+    onSelectIcon: (AppIconOption) -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Apps,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = "Icons",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "App Icon",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "Choose how Rosaline appears on your home screen",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AppIconOption.entries.forEach { option ->
+                val isSelected = option == selectedIcon
+                val bgDrawable = when (option) {
+                    AppIconOption.DEFAULT -> R.drawable.ic_launcher_background
+                    AppIconOption.INVERTED -> R.drawable.ic_launcher_inverted_background
+                }
+                val fgDrawable = when (option) {
+                    AppIconOption.DEFAULT -> R.drawable.ic_launcher_foreground
+                    AppIconOption.INVERTED -> R.drawable.ic_launcher_inverted_foreground
+                }
+
+                val isFlat = LocalFlatButtonsEnabled.current
+                val tileShape = RoundedCornerShape(18.dp)
+                val tileColor = if (isFlat) {
+                    if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    }
+                } else {
+                    popOutLightContainerColor()
+                }
+
+                Surface(
+                    onClick = { onSelectIcon(option) },
+                    shape = tileShape,
+                    color = tileColor,
+                    border = if (isSelected) {
+                        BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                    } else if (isFlat) {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                    } else {
+                        popOutLightBorderStroke()
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("app_icon_option_${option.name.lowercase()}")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (!isFlat) {
+                                    Modifier.popOutButtonShadow(
+                                        shape = tileShape,
+                                        isDarkFill = tileColor.luminance() < 0.35f
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(vertical = 16.dp, horizontal = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(66.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .border(
+                                    width = 0.8.dp,
+                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                    shape = RoundedCornerShape(18.dp)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                painter = painterResource(id = bgDrawable),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Image(
+                                painter = painterResource(id = fgDrawable),
+                                contentDescription = "${option.displayName} app icon",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .scale(1.32f)
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = option.displayName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = "Selected",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FontSizeSliderSection(
+    fontScale: Float,
+    onFontScaleChange: (Float) -> Unit
+) {
+    val clampedScale = fontScale.coerceIn(0.85f, 1.25f)
+    val percent = kotlin.math.round(clampedScale * 100f).toInt()
+    val sizeDescriptor = when {
+        percent <= 90 -> "Small"
+        percent < 100 -> "Compact"
+        percent == 100 -> "Default"
+        percent <= 115 -> "Large"
+        else -> "Extra Large"
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FormatSize,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Font Size",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "$percent% · $sizeDescriptor",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (percent != 100) {
+                PopOutButton(
+                    onClick = { onFontScaleChange(1.0f) },
+                    shape = RoundedCornerShape(50),
+                    containerColor = popOutLightContainerColor(),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = popOutLightBorderStroke(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    minWidth = 0.dp,
+                    minHeight = 34.dp,
+                    modifier = Modifier.testTag("font_size_reset_button")
+                ) {
+                    Text(
+                        text = "Reset",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "A",
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Slider(
+                value = clampedScale,
+                onValueChange = { raw ->
+                    val snapped = (kotlin.math.round(raw * 20f) / 20f).coerceIn(0.85f, 1.25f)
+                    onFontScaleChange(snapped)
+                },
+                valueRange = 0.85f..1.25f,
+                steps = 7,
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.6f),
+                    inactiveTickColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("font_size_slider")
+            )
+
+            Text(
+                text = "A",
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "Every bottle and routine, tracked with care.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThemeSelectorRow(
@@ -715,55 +1418,46 @@ private fun ThemeSelectorRow(
                     AppThemeOption.BREAD_OMELETTE -> OmeletteBackground
                 }
 
-                Surface(
+                PopOutButton(
                     onClick = { onSelectTheme(option) },
                     shape = RoundedCornerShape(50),
-                    color = if (isSelected) {
+                    containerColor = if (isSelected) {
                         MaterialTheme.colorScheme.primary
                     } else {
-                        MaterialTheme.colorScheme.surfaceVariant
+                        popOutLightContainerColor()
                     },
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-                        }
-                    ),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("theme_option_${option.name.lowercase()}")
+                    contentColor = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    border = if (isSelected) {
+                        BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary)
+                    } else {
+                        popOutLightBorderStroke()
+                    },
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.testTag("theme_option_${option.name.lowercase()}")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .background(color = swatchColor, shape = CircleShape)
-                                .border(
-                                    width = 1.dp,
-                                    color = if (isSelected) {
-                                        Color.White.copy(alpha = 0.7f)
-                                    } else {
-                                        MaterialTheme.colorScheme.outline
-                                    },
-                                    shape = CircleShape
-                                )
-                        )
-                        Text(
-                            text = option.displayName,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            }
-                        )
-                    }
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .background(color = swatchColor, shape = CircleShape)
+                            .border(
+                                width = 1.dp,
+                                color = if (isSelected) {
+                                    Color.White.copy(alpha = 0.7f)
+                                } else {
+                                    MaterialTheme.colorScheme.outline
+                                },
+                                shape = CircleShape
+                            )
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = option.displayName,
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
             }
         }
@@ -878,18 +1572,14 @@ private fun SettingsActionRow(
         }
 
         if (isDestructive) {
-            Button(
+            PopOutButton(
                 onClick = onClick,
                 enabled = enabled,
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
+                shape = RoundedCornerShape(50),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag(testTag)
+                modifier = Modifier.testTag(testTag)
             ) {
                 Text(
                     text = buttonLabel,
@@ -897,18 +1587,15 @@ private fun SettingsActionRow(
                 )
             }
         } else {
-            FilledTonalButton(
+            PopOutButton(
                 onClick = onClick,
                 enabled = enabled,
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ),
+                shape = RoundedCornerShape(50),
+                containerColor = popOutLightContainerColor(),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = popOutLightBorderStroke(),
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag(testTag)
+                modifier = Modifier.testTag(testTag)
             ) {
                 Text(
                     text = buttonLabel,
@@ -946,16 +1633,12 @@ private fun ConfirmSettingsDialog(
             )
         },
         confirmButton = {
-            Button(
+            PopOutButton(
                 onClick = onConfirm,
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("confirm_settings_dialog_button")
+                shape = RoundedCornerShape(50),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("confirm_settings_dialog_button")
             ) {
                 Text(
                     text = confirmText,
@@ -966,7 +1649,7 @@ private fun ConfirmSettingsDialog(
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(50),
                 modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Text(
@@ -1064,16 +1747,12 @@ private fun UpdateResultDialog(
             }
         },
         confirmButton = {
-            Button(
+            PopOutButton(
                 onClick = onDownloadUpdate,
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("download_update_apk_button")
+                shape = RoundedCornerShape(50),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("download_update_apk_button")
             ) {
                 Text(
                     text = if (info.isNewerThanInstalled) {
@@ -1090,7 +1769,7 @@ private fun UpdateResultDialog(
                 if (info.apkDownloadUrl != null) {
                     TextButton(
                         onClick = onOpenReleasePage,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(50),
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Text(
@@ -1102,7 +1781,7 @@ private fun UpdateResultDialog(
                 }
                 TextButton(
                     onClick = onDismiss,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Text(
@@ -1172,17 +1851,13 @@ private fun ConfigureRepoDialog(
             }
         },
         confirmButton = {
-            Button(
+            PopOutButton(
                 onClick = { onSaveAndCheck(repoText) },
                 enabled = repoText.isNotBlank(),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("save_and_check_repo_button")
+                shape = RoundedCornerShape(50),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("save_and_check_repo_button")
             ) {
                 Text(
                     text = "Save & Check",
@@ -1193,7 +1868,7 @@ private fun ConfigureRepoDialog(
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(50),
                 modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Text(
@@ -1205,4 +1880,92 @@ private fun ConfigureRepoDialog(
         }
     )
 }
+
+@Composable
+private fun DedicationEasterEggDialog(
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        icon = {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Favorite,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        },
+        title = {
+            Text(
+                text = "For You, Ammu",
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontFamily = NewsreaderFontFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dedication_easter_egg_dialog"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = "I created this little app especially for you, Ammu. It's my way of putting a little thought and care into the everyday things you do. Thank you for being a part of my life and making it all the more beautiful. I hope this little creation reminds you how much your presence means to me.",
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontFamily = NewsreaderFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        lineHeight = 27.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = "With love,\nAbi",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = NewsreaderFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        lineHeight = 26.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            PopOutButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(50),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("close_easter_egg_dialog_button")
+            ) {
+                Text(
+                    text = "Close",
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+    )
+}
+
 

@@ -187,6 +187,19 @@ fun ProductTrackerScreen(
         }
     }
 
+    // Silently sign in & retrieve cloud backup on fresh install if previously authorized
+    LaunchedEffect(Unit) {
+        viewModel.attemptAutoSignInAndRestore(context) { restoredMessage ->
+            coroutineScope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(
+                    message = restoredMessage,
+                    duration = SnackbarDuration.Long
+                )
+            }
+        }
+    }
+
     val activePage = when {
         uiState.isSettingsOpen -> ActiveScreenPage.SETTINGS
         else -> ActiveScreenPage.HOME
@@ -205,13 +218,21 @@ fun ProductTrackerScreen(
                     settings = uiState.userSettings,
                     allProducts = uiState.allProducts,
                     nowMillis = uiState.nowMillis,
+                    cloudSync = uiState.cloudSync,
+                    flatButtonsEnabled = uiState.flatButtonsEnabled,
                     onBackClick = { viewModel.closeSettings() },
                     onSelectTheme = { viewModel.setSelectedTheme(it) },
                     onToggleDarkMode = { viewModel.setDarkModeEnabled(it) },
+                    onToggleFlatButtons = { viewModel.setFlatButtonsEnabled(it) },
                     onToggleCountDayOne = { viewModel.setCountStartDayAsDayOne(it) },
+                    onFontScaleChange = { viewModel.setFontScale(it) },
+                    onSelectAppIcon = { viewModel.setSelectedAppIcon(context, it) },
                     onClearFinished = { viewModel.clearFinishedProducts() },
                     onResetAllData = { viewModel.clearAllProducts() },
                     onUpdateGithubRepo = { viewModel.setGithubRepo(it) },
+                    onSyncWithGmail = { onMessage -> viewModel.syncWithGmail(context, onMessage) },
+                    onRestoreFromGmail = { onMessage -> viewModel.restoreBackupFromCloud(onMessage) },
+                    onDisconnectGmail = { onDone -> viewModel.disconnectGmail(context, onDone) },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -362,7 +383,22 @@ fun ProductTrackerScreen(
 
                                     if (uiState.allProducts.isEmpty()) {
                                         item(key = "empty_all") {
-                                            EmptyProductsCard(cardColor = cardSurfaceColor)
+                                            EmptyProductsCard(
+                                                cardColor = cardSurfaceColor,
+                                                isSyncing = uiState.cloudSync.isSyncing,
+                                                isSignedIn = uiState.cloudSync.isSignedIn,
+                                                onRestoreFromGmail = {
+                                                    viewModel.syncWithGmail(context) { message ->
+                                                        coroutineScope.launch {
+                                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                                            snackbarHostState.showSnackbar(
+                                                                message = message,
+                                                                duration = SnackbarDuration.Short
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            )
                                         }
                                     } else if (uiState.filteredProducts.isEmpty()) {
                                         item(key = "empty_filter") {
@@ -370,6 +406,84 @@ fun ProductTrackerScreen(
                                                 cardColor = cardSurfaceColor,
                                                 onResetFilter = { viewModel.setFilter(ProductFilter.ALL) }
                                             )
+                                        }
+                                    } else if (uiState.isGridView) {
+                                        val gridRows = uiState.filteredProducts.chunked(2)
+                                        items(
+                                            items = gridRows,
+                                            key = { row -> "grid_row_${row.joinToString("_") { it.id.toString() }}" }
+                                        ) { rowProducts ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(IntrinsicSize.Max),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                rowProducts.forEach { product ->
+                                                    ProductGridItemCard(
+                                                        product = product,
+                                                        nowMillis = uiState.nowMillis,
+                                                        countStartAsDayOne = uiState.userSettings.countStartDayAsDayOne,
+                                                        cardColor = cardSurfaceColor,
+                                                        onStopClick = {
+                                                            viewModel.stopProduct(product) { stoppedItem, days ->
+                                                                val unit = if (days == 1L) "day" else "days"
+                                                                coroutineScope.launch {
+                                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                                    snackbarHostState.showSnackbar(
+                                                                        message = context.getString(
+                                                                            R.string.snackbar_stopped,
+                                                                            stoppedItem.name,
+                                                                            days,
+                                                                            unit
+                                                                        ),
+                                                                        duration = SnackbarDuration.Short
+                                                                    )
+                                                                }
+                                                            }
+                                                        },
+                                                        onRestartClick = {
+                                                            viewModel.restartProduct(product) { restartedName ->
+                                                                coroutineScope.launch {
+                                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                                    snackbarHostState.showSnackbar(
+                                                                        message = context.getString(
+                                                                            R.string.snackbar_restarted,
+                                                                            restartedName
+                                                                        ),
+                                                                        duration = SnackbarDuration.Short
+                                                                    )
+                                                                }
+                                                            }
+                                                        },
+                                                        onEditClick = {
+                                                            viewModel.openEditDialog(product)
+                                                        },
+                                                        onDeleteClick = {
+                                                            viewModel.deleteProduct(product) { deletedItem ->
+                                                                coroutineScope.launch {
+                                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                                    val result = snackbarHostState.showSnackbar(
+                                                                        message = context.getString(
+                                                                            R.string.snackbar_deleted,
+                                                                            deletedItem.name
+                                                                        ),
+                                                                        actionLabel = context.getString(R.string.snackbar_undo),
+                                                                        duration = SnackbarDuration.Short
+                                                                    )
+                                                                    if (result == SnackbarResult.ActionPerformed) {
+                                                                        viewModel.undoDelete(deletedItem)
+                                                                    }
+                                                                }
+                                                            }
+                                                        },
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
+                                                if (rowProducts.size == 1) {
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                }
+                                            }
                                         }
                                     } else {
                                         items(
@@ -494,6 +608,8 @@ fun ProductTrackerScreen(
                                     ) {
                                         TrackerGreetingBar(
                                             collapseFraction = collapseFraction,
+                                            isGridView = uiState.isGridView,
+                                            onToggleGridView = { viewModel.toggleGridView() },
                                             onOpenSettings = { viewModel.openSettings() }
                                         )
                                     }
@@ -652,10 +768,12 @@ fun ProductTrackerScreen(
 @Composable
 private fun TrackerGreetingBar(
     collapseFraction: Float,
+    isGridView: Boolean,
+    onToggleGridView: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    val headingFontSize = lerp(46.sp, 28.sp, collapseFraction)
-    val headingLineHeight = lerp(50.sp, 32.sp, collapseFraction)
+    val headingFontSize = lerp(40.sp, 26.sp, collapseFraction)
+    val headingLineHeight = lerp(44.sp, 30.sp, collapseFraction)
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -675,18 +793,49 @@ private fun TrackerGreetingBar(
                 .testTag("greeting_heading")
         )
 
-        IconButton(
-            onClick = onOpenSettings,
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .testTag("open_settings_button")
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_ms_rounded_settings),
-                contentDescription = "Settings",
-                tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.size(30.dp)
-            )
+            IconButton(
+                onClick = onToggleGridView,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("toggle_grid_view_button")
+            ) {
+                Icon(
+                    painter = painterResource(
+                        id = if (isGridView) {
+                            R.drawable.ic_ms_rounded_view_agenda
+                        } else {
+                            R.drawable.ic_ms_rounded_grid_view
+                        }
+                    ),
+                    contentDescription = stringResource(
+                        if (isGridView) {
+                            R.string.cd_switch_to_list_view
+                        } else {
+                            R.string.cd_switch_to_grid_view
+                        }
+                    ),
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("open_settings_button")
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_ms_rounded_settings),
+                    contentDescription = "Settings",
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
         }
     }
 }
@@ -984,50 +1133,44 @@ private fun ProductItemCard(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            IconButton(
+                            PopOutCircleIconButton(
                                 onClick = onEditClick,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("edit_product_button_${product.id}")
+                                containerColor = popOutLightContainerColor(),
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("edit_product_button_${product.id}")
                             ) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_ms_rounded_edit),
                                     contentDescription = "Edit product",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
 
-                            IconButton(
+                            PopOutCircleIconButton(
                                 onClick = onDeleteClick,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("delete_product_button_${product.id}")
+                                containerColor = popOutLightContainerColor(),
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("delete_product_button_${product.id}")
                             ) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_ms_rounded_delete),
                                     contentDescription = stringResource(R.string.btn_delete_product),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
 
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(2.dp))
 
                             if (product.isActive) {
-                                Button(
+                                PopOutButton(
                                     onClick = onStopClick,
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
-                                    ),
+                                    shape = RoundedCornerShape(50),
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
                                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("stop_timer_button_${product.id}")
+                                    modifier = Modifier.testTag("stop_timer_button_${product.id}")
                                 ) {
                                     Icon(
                                         painter = painterResource(id = R.drawable.ic_ms_rounded_stop),
@@ -1041,17 +1184,14 @@ private fun ProductItemCard(
                                     )
                                 }
                             } else {
-                                FilledTonalButton(
+                                PopOutButton(
                                     onClick = onRestartClick,
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                    ),
+                                    shape = RoundedCornerShape(50),
+                                    containerColor = popOutLightContainerColor(),
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    border = popOutLightBorderStroke(),
                                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("restart_product_button_${product.id}")
+                                    modifier = Modifier.testTag("restart_product_button_${product.id}")
                                 ) {
                                     Icon(
                                         painter = painterResource(id = R.drawable.ic_ms_rounded_refresh),
@@ -1152,50 +1292,44 @@ private fun ProductItemCard(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        IconButton(
+                        PopOutCircleIconButton(
                             onClick = onEditClick,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("edit_product_button_${product.id}")
+                            containerColor = popOutLightContainerColor(),
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("edit_product_button_${product.id}")
                         ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_ms_rounded_edit),
                                 contentDescription = "Edit product",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
 
-                        IconButton(
+                        PopOutCircleIconButton(
                             onClick = onDeleteClick,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("delete_product_button_${product.id}")
+                            containerColor = popOutLightContainerColor(),
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("delete_product_button_${product.id}")
                         ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_ms_rounded_delete),
                                 contentDescription = stringResource(R.string.btn_delete_product),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
 
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(2.dp))
 
                         if (product.isActive) {
-                            Button(
+                            PopOutButton(
                                 onClick = onStopClick,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                ),
+                                shape = RoundedCornerShape(50),
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
                                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("stop_timer_button_${product.id}")
+                                modifier = Modifier.testTag("stop_timer_button_${product.id}")
                             ) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_ms_rounded_stop),
@@ -1209,17 +1343,14 @@ private fun ProductItemCard(
                                 )
                             }
                         } else {
-                            FilledTonalButton(
+                            PopOutButton(
                                 onClick = onRestartClick,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                ),
+                                shape = RoundedCornerShape(50),
+                                containerColor = popOutLightContainerColor(),
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                border = popOutLightBorderStroke(),
                                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("restart_product_button_${product.id}")
+                                modifier = Modifier.testTag("restart_product_button_${product.id}")
                             ) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_ms_rounded_refresh),
@@ -1260,7 +1391,7 @@ private fun ProductTagBadge(
     )
 }
 
-private fun resolveTagIconRes(tag: String): Int {
+internal fun resolveTagIconRes(tag: String): Int {
     val normalized = tag.trim().lowercase(Locale.ROOT)
     return when {
         normalized == "bodywash" || normalized.contains("body wash") || normalized.contains("shower") ->
@@ -1320,7 +1451,12 @@ private fun DaysUsedBadge(
 }
 
 @Composable
-private fun EmptyProductsCard(cardColor: Color) {
+private fun EmptyProductsCard(
+    cardColor: Color,
+    isSyncing: Boolean = false,
+    isSignedIn: Boolean = false,
+    onRestoreFromGmail: () -> Unit = {}
+) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -1353,6 +1489,28 @@ private fun EmptyProductsCard(cardColor: Color) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            PopOutButton(
+                onClick = onRestoreFromGmail,
+                enabled = !isSyncing,
+                shape = RoundedCornerShape(50),
+                containerColor = popOutLightContainerColor(),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = popOutLightBorderStroke(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                modifier = Modifier.testTag("empty_state_restore_gmail_button")
+            ) {
+                Text(
+                    text = when {
+                        isSyncing -> "Checking Gmail backup…"
+                        isSignedIn -> "Restore from Gmail Backup"
+                        else -> "Sign in with Gmail to Restore Backup"
+                    },
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
         }
     }
 }
@@ -1386,10 +1544,13 @@ private fun EmptyFilterCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-            TextButton(
+            PopOutButton(
                 onClick = onResetFilter,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.minimumInteractiveComponentSize()
+                shape = RoundedCornerShape(50),
+                containerColor = popOutLightContainerColor(),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = popOutLightBorderStroke(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
             ) {
                 Text(
                     text = stringResource(R.string.filter_all),
@@ -1640,7 +1801,7 @@ private fun AddProductDialog(
             onDismissRequest = { isDatePickerOpen = false },
             shape = RoundedCornerShape(12.dp),
             confirmButton = {
-                Button(
+                PopOutButton(
                     onClick = {
                         val pickedUtc = datePickerState.selectedDateMillis
                         if (pickedUtc != null) {
@@ -1669,11 +1830,9 @@ private fun AddProductDialog(
                         }
                         isDatePickerOpen = false
                     },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
+                    shape = RoundedCornerShape(50),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.testTag("confirm_start_date_button")
                 ) {
                     Text(
@@ -1685,7 +1844,7 @@ private fun AddProductDialog(
             dismissButton = {
                 TextButton(
                     onClick = { isDatePickerOpen = false },
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(50)
                 ) {
                     Text(
                         text = stringResource(R.string.btn_cancel),
@@ -1895,83 +2054,64 @@ private fun AddProductDialog(
                             ) {
                                 val isTodaySelected = selectedStartDateMillis == null
 
-                                Surface(
+                                PopOutButton(
                                     onClick = { selectedStartDateMillis = null },
                                     shape = RoundedCornerShape(50),
-                                    color = if (isTodaySelected) {
+                                    containerColor = if (isTodaySelected) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
-                                        MaterialTheme.colorScheme.surfaceVariant
+                                        popOutLightContainerColor()
                                     },
-                                    border = BorderStroke(
-                                        width = 1.dp,
-                                        color = if (isTodaySelected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-                                        }
-                                    ),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("start_date_today_button")
+                                    contentColor = if (isTodaySelected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    border = if (isTodaySelected) {
+                                        BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary)
+                                    } else {
+                                        popOutLightBorderStroke()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                    modifier = Modifier.testTag("start_date_today_button")
                                 ) {
                                     Text(
                                         text = "Today",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (isTodaySelected) {
-                                            MaterialTheme.colorScheme.onPrimary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
-                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                                        style = MaterialTheme.typography.labelLarge
                                     )
                                 }
 
-                                Surface(
+                                PopOutButton(
                                     onClick = { isDatePickerOpen = true },
                                     shape = RoundedCornerShape(50),
-                                    color = if (!isTodaySelected) {
+                                    containerColor = if (!isTodaySelected) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
-                                        MaterialTheme.colorScheme.surfaceVariant
+                                        popOutLightContainerColor()
                                     },
-                                    border = BorderStroke(
-                                        width = 1.dp,
-                                        color = if (!isTodaySelected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-                                        }
-                                    ),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("start_date_picker_button")
+                                    contentColor = if (!isTodaySelected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    border = if (!isTodaySelected) {
+                                        BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary)
+                                    } else {
+                                        popOutLightBorderStroke()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                    modifier = Modifier.testTag("start_date_picker_button")
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(id = R.drawable.ic_ms_rounded_calendar_today),
-                                            contentDescription = null,
-                                            tint = if (!isTodaySelected) {
-                                                MaterialTheme.colorScheme.onPrimary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            },
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = formattedSelectedDate ?: "Previous Date",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = if (!isTodaySelected) {
-                                                MaterialTheme.colorScheme.onPrimary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            }
-                                        )
-                                    }
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_ms_rounded_calendar_today),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = formattedSelectedDate ?: "Previous Date",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
                                 }
                             }
                         }
@@ -2049,24 +2189,22 @@ private fun AddProductDialog(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Surface(
+                                        PopOutButton(
                                             onClick = {
                                                 photoPickerLauncher.launch(
                                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                                 )
                                             },
                                             shape = RoundedCornerShape(50),
-                                            color = MaterialTheme.colorScheme.surfaceVariant,
-                                            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("change_product_photo_button")
+                                            containerColor = popOutLightContainerColor(),
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                            border = popOutLightBorderStroke(),
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                            modifier = Modifier.testTag("change_product_photo_button")
                                         ) {
                                             Text(
                                                 text = "Change",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                                style = MaterialTheme.typography.labelLarge
                                             )
                                         }
 
@@ -2086,36 +2224,29 @@ private fun AddProductDialog(
                                     }
                                 }
                             } else {
-                                Surface(
+                                PopOutButton(
                                     onClick = {
                                         photoPickerLauncher.launch(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                         )
                                     },
                                     shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("pick_product_photo_button")
+                                    containerColor = popOutLightContainerColor(),
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    border = popOutLightBorderStroke(),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                    modifier = Modifier.testTag("pick_product_photo_button")
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(id = R.drawable.ic_ms_rounded_add),
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(
-                                            text = "Add Photo (Optional)",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_ms_rounded_add),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Add Photo (Optional)",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
                                 }
                             }
                         }
@@ -2145,51 +2276,42 @@ private fun AddProductDialog(
                                 availableTags.forEach { tag ->
                                     val isSelected = selectedTag?.equals(tag, ignoreCase = true) == true
 
-                                    SuggestionChip(
+                                    PopOutButton(
                                         onClick = {
                                             selectedTag = if (isSelected) null else tag
                                         },
                                         shape = RoundedCornerShape(50),
-                                        colors = SuggestionChipDefaults.suggestionChipColors(
-                                            containerColor = if (isSelected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceVariant
-                                            },
-                                            labelColor = if (isSelected) {
-                                                MaterialTheme.colorScheme.onPrimary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            },
-                                            iconContentColor = if (isSelected) {
-                                                MaterialTheme.colorScheme.onPrimary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            }
-                                        ),
-                                        border = BorderStroke(
-                                            width = 0.8.dp,
-                                            color = if (isSelected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-                                            }
-                                        ),
-                                        icon = {
-                                            Icon(
-                                                painter = painterResource(id = resolveTagIconRes(tag)),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(15.dp)
-                                            )
+                                        containerColor = if (isSelected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            popOutLightContainerColor()
                                         },
-                                        label = {
-                                            Text(
-                                                text = tag,
-                                                style = MaterialTheme.typography.labelMedium
-                                            )
+                                        contentColor = if (isSelected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
                                         },
+                                        border = if (isSelected) {
+                                            BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary)
+                                        } else {
+                                            popOutLightBorderStroke()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                        minWidth = 0.dp,
+                                        minHeight = 36.dp,
                                         modifier = Modifier.testTag("tag_chip_${tag.lowercase().replace(" ", "_")}")
-                                    )
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(id = resolveTagIconRes(tag)),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = tag,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
                                 }
                             }
 
@@ -2240,7 +2362,7 @@ private fun AddProductDialog(
                                                 isCreatingCustomTag = false
                                                 customTagInput = ""
                                             },
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = RoundedCornerShape(50),
                                             modifier = Modifier.minimumInteractiveComponentSize()
                                         ) {
                                             Text(
@@ -2249,17 +2371,13 @@ private fun AddProductDialog(
                                             )
                                         }
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        FilledTonalButton(
+                                        PopOutButton(
                                             onClick = submitCustomTag,
                                             enabled = customTagInput.trim().isNotEmpty(),
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.filledTonalButtonColors(
-                                                containerColor = MaterialTheme.colorScheme.primary,
-                                                contentColor = MaterialTheme.colorScheme.onPrimary
-                                            ),
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("confirm_custom_tag_button")
+                                            shape = RoundedCornerShape(50),
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.testTag("confirm_custom_tag_button")
                                         ) {
                                             Text(
                                                 text = stringResource(R.string.btn_add_custom_tag),
@@ -2269,27 +2387,22 @@ private fun AddProductDialog(
                                     }
                                 }
                             } else {
-                                Surface(
+                                PopOutButton(
                                     onClick = { isCreatingCustomTag = true },
                                     shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                                    containerColor = popOutLightContainerColor(),
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    border = popOutLightBorderStroke(),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                    minHeight = 38.dp,
                                     modifier = Modifier
                                         .padding(top = 4.dp)
-                                        .minimumInteractiveComponentSize()
                                         .testTag("create_custom_tag_button")
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.btn_create_custom_tag),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
+                                    Text(
+                                        text = stringResource(R.string.btn_create_custom_tag),
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
                                 }
                             }
                         }
@@ -2309,17 +2422,14 @@ private fun AddProductDialog(
                             .fillMaxWidth()
                             .padding(horizontal = 24.dp, vertical = 16.dp)
                     ) {
-                        Button(
+                        PopOutButton(
                             onClick = submitProduct,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
+                            shape = RoundedCornerShape(50),
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
                                 .testTag("confirm_start_timer_button")
                         ) {
                             Text(

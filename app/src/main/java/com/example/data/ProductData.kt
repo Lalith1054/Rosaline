@@ -40,7 +40,8 @@ data class ProductEntry(
     val endTimeMillis: Long? = null,
     val isActive: Boolean = true,
     val tag: String? = null,
-    val imageUri: String? = null
+    val imageUri: String? = null,
+    val cloudId: String = java.util.UUID.randomUUID().toString()
 ) {
     /**
      * Returns the elapsed time in milliseconds from startTimeMillis until endTimeMillis (if stopped)
@@ -79,7 +80,9 @@ data class UserSettings(
     val selectedTheme: AppThemeOption = AppThemeOption.CLASSIC_WHITE,
     val darkModeEnabled: Boolean = false,
     val githubRepo: String = com.example.BuildConfig.GITHUB_REPOSITORY.ifBlank { "lalith0918/Rosaline" },
-    val customTags: List<String> = emptyList()
+    val customTags: List<String> = emptyList(),
+    val fontScale: Float = 1.0f,
+    val selectedAppIcon: AppIconOption = AppIconOption.DEFAULT
 ) {
     val allAvailableTags: List<String>
         get() = (DefaultProductTags + customTags).distinctBy { it.lowercase() }
@@ -104,10 +107,43 @@ class SettingsPreferences(context: Context) {
             selectedTheme = AppThemeOption.fromName(prefs.getString(KEY_SELECTED_THEME, AppThemeOption.CLASSIC_WHITE.name)),
             darkModeEnabled = prefs.getBoolean(KEY_DARK_MODE, false),
             githubRepo = prefs.getString(KEY_GITHUB_REPO, defaultRepo)?.ifBlank { defaultRepo } ?: defaultRepo,
-            customTags = loadCustomTags()
+            customTags = loadCustomTags(),
+            fontScale = prefs.getFloat(KEY_FONT_SCALE, 1.0f).coerceIn(0.85f, 1.25f),
+            selectedAppIcon = AppIconOption.fromName(prefs.getString(KEY_SELECTED_APP_ICON, AppIconOption.DEFAULT.name))
         )
     )
     val settingsFlow: StateFlow<UserSettings> = _settingsFlow.asStateFlow()
+
+    fun getLastCloudSyncMillis(): Long? {
+        val value = prefs.getLong(KEY_LAST_CLOUD_SYNC, -1L)
+        return if (value > 0L) value else null
+    }
+
+    fun setLastCloudSyncMillis(millis: Long?) {
+        val editor = prefs.edit()
+        if (millis == null || millis <= 0L) {
+            editor.remove(KEY_LAST_CLOUD_SYNC)
+        } else {
+            editor.putLong(KEY_LAST_CLOUD_SYNC, millis)
+        }
+        editor.apply()
+    }
+
+    fun getHomeGridViewEnabled(): Boolean {
+        return prefs.getBoolean(KEY_HOME_GRID_VIEW, false)
+    }
+
+    fun setHomeGridViewEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_HOME_GRID_VIEW, enabled).apply()
+    }
+
+    fun getFlatButtonsEnabled(): Boolean {
+        return prefs.getBoolean(KEY_FLAT_BUTTONS, false)
+    }
+
+    fun setFlatButtonsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_FLAT_BUTTONS, enabled).apply()
+    }
 
     fun setCountStartDayAsDayOne(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_COUNT_DAY_ONE, enabled).apply()
@@ -136,6 +172,17 @@ class SettingsPreferences(context: Context) {
         _settingsFlow.value = _settingsFlow.value.copy(githubRepo = cleaned)
     }
 
+    fun setFontScale(scale: Float) {
+        val clamped = scale.coerceIn(0.85f, 1.25f)
+        prefs.edit().putFloat(KEY_FONT_SCALE, clamped).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(fontScale = clamped)
+    }
+
+    fun setSelectedAppIcon(icon: AppIconOption) {
+        prefs.edit().putString(KEY_SELECTED_APP_ICON, icon.name).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(selectedAppIcon = icon)
+    }
+
     fun addCustomTag(newTag: String) {
         val cleaned = newTag.trim()
         if (cleaned.isEmpty()) return
@@ -149,12 +196,44 @@ class SettingsPreferences(context: Context) {
         _settingsFlow.value = _settingsFlow.value.copy(customTags = updatedCustom)
     }
 
+    fun applyCloudSettings(cloudSettings: UserSettings) {
+        val cleanedRepo = cloudSettings.githubRepo.trim().ifBlank { defaultRepo }
+        val cleanedTags = cloudSettings.customTags
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+        val clampedScale = cloudSettings.fontScale.coerceIn(0.85f, 1.25f)
+        prefs.edit()
+            .putBoolean(KEY_COUNT_DAY_ONE, cloudSettings.countStartDayAsDayOne)
+            .putString(KEY_SELECTED_THEME, cloudSettings.selectedTheme.name)
+            .putBoolean(KEY_DARK_MODE, cloudSettings.darkModeEnabled)
+            .putString(KEY_GITHUB_REPO, cleanedRepo)
+            .putString(KEY_CUSTOM_TAGS, cleanedTags.joinToString(CUSTOM_TAG_DELIMITER))
+            .putFloat(KEY_FONT_SCALE, clampedScale)
+            .putString(KEY_SELECTED_APP_ICON, cloudSettings.selectedAppIcon.name)
+            .apply()
+        _settingsFlow.value = UserSettings(
+            countStartDayAsDayOne = cloudSettings.countStartDayAsDayOne,
+            selectedTheme = cloudSettings.selectedTheme,
+            darkModeEnabled = cloudSettings.darkModeEnabled,
+            githubRepo = cleanedRepo,
+            customTags = cleanedTags,
+            fontScale = clampedScale,
+            selectedAppIcon = cloudSettings.selectedAppIcon
+        )
+    }
+
     companion object {
         private const val KEY_COUNT_DAY_ONE = "count_start_day_as_day_one"
         private const val KEY_SELECTED_THEME = "selected_theme_option"
         private const val KEY_DARK_MODE = "dark_mode_enabled"
         private const val KEY_GITHUB_REPO = "github_release_repo"
         private const val KEY_CUSTOM_TAGS = "custom_product_tags"
+        private const val KEY_FONT_SCALE = "app_font_scale"
+        private const val KEY_SELECTED_APP_ICON = "selected_app_icon_option"
+        private const val KEY_LAST_CLOUD_SYNC = "last_cloud_sync_millis"
+        private const val KEY_HOME_GRID_VIEW = "home_grid_view_enabled"
+        private const val KEY_FLAT_BUTTONS = "flat_buttons_enabled"
         private const val CUSTOM_TAG_DELIMITER = "|||"
     }
 }
@@ -164,8 +243,14 @@ interface ProductDao {
     @Query("SELECT * FROM product_entries ORDER BY isActive DESC, startTimeMillis DESC, id DESC")
     fun observeAllProducts(): Flow<List<ProductEntry>>
 
+    @Query("SELECT * FROM product_entries ORDER BY isActive DESC, startTimeMillis DESC, id DESC")
+    suspend fun getAllProductsOnce(): List<ProductEntry>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertProduct(product: ProductEntry): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(products: List<ProductEntry>)
 
     @Update
     suspend fun updateProduct(product: ProductEntry)
@@ -183,7 +268,7 @@ interface ProductDao {
     suspend fun getProductById(id: Long): ProductEntry?
 }
 
-@Database(entities = [ProductEntry::class], version = 3, exportSchema = false)
+@Database(entities = [ProductEntry::class], version = 4, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun productDao(): ProductDao
 
@@ -203,6 +288,12 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE product_entries ADD COLUMN cloudId TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -210,7 +301,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "lastdrop_products.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                 INSTANCE = instance
@@ -223,14 +314,30 @@ abstract class AppDatabase : RoomDatabase() {
 class ProductRepository(private val productDao: ProductDao) {
     val allProducts: Flow<List<ProductEntry>> = productDao.observeAllProducts()
 
+    suspend fun getAllProductsOnce(): List<ProductEntry> = productDao.getAllProductsOnce()
+
+    suspend fun ensureCloudIdsAssigned(): List<ProductEntry> {
+        val current = productDao.getAllProductsOnce()
+        val updated = current.map { entry ->
+            if (entry.cloudId.isBlank()) {
+                val fixed = entry.copy(cloudId = "legacy_${entry.id}_${entry.startTimeMillis}")
+                productDao.updateProduct(fixed)
+                fixed
+            } else {
+                entry
+            }
+        }
+        return updated
+    }
+
     suspend fun startNewProduct(
         name: String,
         startTimeMillis: Long = System.currentTimeMillis(),
         tag: String? = null,
         imageUri: String? = null
-    ): Long {
+    ): ProductEntry? {
         val trimmed = name.trim()
-        if (trimmed.isEmpty()) return -1L
+        if (trimmed.isEmpty()) return null
         val cleanedTag = tag?.trim()?.takeIf { it.isNotEmpty() }
         val cleanedImage = imageUri?.trim()?.takeIf { it.isNotEmpty() }
         val entry = ProductEntry(
@@ -241,20 +348,33 @@ class ProductRepository(private val productDao: ProductDao) {
             tag = cleanedTag,
             imageUri = cleanedImage
         )
-        return productDao.insertProduct(entry)
+        val insertedId = productDao.insertProduct(entry)
+        return entry.copy(id = insertedId)
     }
 
-    suspend fun restoreProduct(product: ProductEntry): Long {
-        return productDao.insertProduct(product)
+    suspend fun restoreProduct(product: ProductEntry): ProductEntry {
+        val normalized = if (product.cloudId.isBlank()) {
+            product.copy(cloudId = java.util.UUID.randomUUID().toString())
+        } else {
+            product
+        }
+        val insertedId = productDao.insertProduct(normalized)
+        return normalized.copy(id = insertedId)
     }
 
-    suspend fun stopProduct(product: ProductEntry, stopTimeMillis: Long = System.currentTimeMillis()) {
-        if (!product.isActive) return
+    suspend fun stopProduct(
+        product: ProductEntry,
+        stopTimeMillis: Long = System.currentTimeMillis()
+    ): ProductEntry? {
+        if (!product.isActive) return null
+        val normalizedCloudId = product.cloudId.ifBlank { "legacy_${product.id}_${product.startTimeMillis}" }
         val updated = product.copy(
             endTimeMillis = max(product.startTimeMillis, stopTimeMillis),
-            isActive = false
+            isActive = false,
+            cloudId = normalizedCloudId
         )
         productDao.updateProduct(updated)
+        return updated
     }
 
     suspend fun updateProductDetails(
@@ -263,31 +383,86 @@ class ProductRepository(private val productDao: ProductDao) {
         startTimeMillis: Long,
         tag: String?,
         imageUri: String?
-    ) {
+    ): ProductEntry? {
         val trimmed = name.trim()
-        if (trimmed.isEmpty()) return
+        if (trimmed.isEmpty()) return null
         val cleanedTag = tag?.trim()?.takeIf { it.isNotEmpty() }
         val cleanedImage = imageUri?.trim()?.takeIf { it.isNotEmpty() }
         val adjustedEnd = product.endTimeMillis?.let { max(startTimeMillis, it) }
+        val normalizedCloudId = product.cloudId.ifBlank { "legacy_${product.id}_${product.startTimeMillis}" }
         val updated = product.copy(
             name = trimmed,
             startTimeMillis = startTimeMillis,
             endTimeMillis = adjustedEnd,
             tag = cleanedTag,
-            imageUri = cleanedImage
+            imageUri = cleanedImage,
+            cloudId = normalizedCloudId
         )
         productDao.updateProduct(updated)
+        return updated
+    }
+
+    suspend fun mergeCloudProducts(cloudProducts: List<CloudProductRecord>): Int {
+        if (cloudProducts.isEmpty()) return 0
+        val existing = ensureCloudIdsAssigned()
+        val existingByCloudId = existing.associateBy { it.cloudId }
+        val toInsert = cloudProducts
+            .filter { it.cloudId !in existingByCloudId }
+            .map { cloud ->
+                ProductEntry(
+                    name = cloud.name,
+                    startTimeMillis = cloud.startTimeMillis,
+                    endTimeMillis = cloud.endTimeMillis,
+                    isActive = cloud.active,
+                    tag = cloud.tag,
+                    imageUri = null,
+                    cloudId = cloud.cloudId
+                )
+            }
+        if (toInsert.isNotEmpty()) {
+            productDao.insertAll(toInsert)
+        }
+        return toInsert.size
+    }
+
+    suspend fun replaceAllFromCloud(cloudProducts: List<CloudProductRecord>): Int {
+        val existingByCloudId = ensureCloudIdsAssigned().associateBy { it.cloudId }
+        productDao.deleteAllProducts()
+        val restored = cloudProducts.map { cloud ->
+            val preservedImage = existingByCloudId[cloud.cloudId]?.imageUri
+            ProductEntry(
+                name = cloud.name,
+                startTimeMillis = cloud.startTimeMillis,
+                endTimeMillis = cloud.endTimeMillis,
+                isActive = cloud.active,
+                tag = cloud.tag,
+                imageUri = preservedImage,
+                cloudId = cloud.cloudId
+            )
+        }
+        if (restored.isNotEmpty()) {
+            productDao.insertAll(restored)
+        }
+        return restored.size
     }
 
     suspend fun deleteProduct(id: Long) {
         productDao.deleteProductById(id)
     }
 
-    suspend fun clearFinishedProducts() {
+    suspend fun clearFinishedProducts(): List<String> {
+        val finishedCloudIds = productDao.getAllProductsOnce()
+            .filter { !it.isActive && it.cloudId.isNotBlank() }
+            .map { it.cloudId }
         productDao.deleteFinishedProducts()
+        return finishedCloudIds
     }
 
-    suspend fun clearAllProducts() {
+    suspend fun clearAllProducts(): List<String> {
+        val allCloudIds = productDao.getAllProductsOnce()
+            .filter { it.cloudId.isNotBlank() }
+            .map { it.cloudId }
         productDao.deleteAllProducts()
+        return allCloudIds
     }
 }
