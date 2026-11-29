@@ -35,12 +35,16 @@ data class CloudSyncOutcome(
 
 class CloudBackupRepository(context: Context) {
 
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(
-        context.applicationContext.getString(R.string.firestore_database_id)
-    )
+    private val appContext = context.applicationContext
+
+    private val db: FirebaseFirestore by lazy {
+        FirebaseFirestore.getInstance(
+            appContext.getString(R.string.firestore_database_id)
+        )
+    }
 
     private fun requireUserId(): String {
-        return Firebase.auth.currentUser?.uid
+        return GoogleAuthHelper.currentUserOrNull()?.uid
             ?: throw IllegalStateException("Please sign in with your Gmail account to sync backups.")
     }
 

@@ -304,7 +304,7 @@ class ProductTrackerViewModel(
                 statusMessage = null
             )
 
-            val user = Firebase.auth.currentUser ?: run {
+            val user = GoogleAuthHelper.currentUserOrNull() ?: run {
                 val signInResult = GoogleAuthHelper.signInWithGoogle(activityContext)
                 signInResult.getOrElse { err ->
                     if (err is GoogleSignInCancelledException) {
@@ -392,7 +392,7 @@ class ProductTrackerViewModel(
     fun restoreBackupFromCloud(onMessage: (String) -> Unit = {}) {
         val cloudRepo = cloudBackupRepository ?: return
         if (cloudSyncFlow.value.isSyncing) return
-        val user = Firebase.auth.currentUser
+        val user = GoogleAuthHelper.currentUserOrNull()
         if (user == null) {
             onMessage("Please sign in with Gmail first.")
             return
@@ -466,7 +466,7 @@ class ProductTrackerViewModel(
 
     private fun backgroundSyncSettings() {
         val cloudRepo = cloudBackupRepository ?: return
-        val user = Firebase.auth.currentUser ?: return
+        val user = GoogleAuthHelper.currentUserOrNull() ?: return
         val currentSettings = activeSettingsFlow.value
         viewModelScope.launch {
             val res = cloudRepo.syncSettingsToCloud(currentSettings, user.email)
@@ -481,7 +481,7 @@ class ProductTrackerViewModel(
     private fun backgroundUpsertProduct(product: ProductEntry?) {
         if (product == null) return
         val cloudRepo = cloudBackupRepository ?: return
-        if (Firebase.auth.currentUser == null) return
+        if (GoogleAuthHelper.currentUserOrNull() == null) return
         viewModelScope.launch {
             val res = cloudRepo.upsertProductInCloud(product)
             if (res.isSuccess) {
@@ -495,7 +495,7 @@ class ProductTrackerViewModel(
     private fun backgroundDeleteCloudIds(cloudIds: List<String>) {
         if (cloudIds.isEmpty()) return
         val cloudRepo = cloudBackupRepository ?: return
-        if (Firebase.auth.currentUser == null) return
+        if (GoogleAuthHelper.currentUserOrNull() == null) return
         viewModelScope.launch {
             val res = cloudRepo.deleteProductsFromCloud(cloudIds)
             if (res.isSuccess) {

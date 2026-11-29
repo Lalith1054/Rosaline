@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
@@ -9,7 +10,6 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -29,14 +29,39 @@ class GoogleSignInCancelledException : Exception("Google Sign-In cancelled by us
 
 object GoogleAuthHelper {
 
+    fun currentUserOrNull(): FirebaseUser? {
+        return runCatching { Firebase.auth.currentUser }.getOrNull()
+    }
+
+    /**
+     * Resolves the Google Services generated `default_web_client_id` string resource dynamically
+     * so release CI builds without a committed `google-services.json` still compile cleanly.
+     */
+    @SuppressLint("DiscouragedApi")
+    private fun resolveWebClientId(context: Context): String {
+        val resId = context.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            context.packageName
+        )
+        if (resId == 0) return ""
+        return runCatching { context.getString(resId) }.getOrNull().orEmpty().trim()
+    }
+
     fun authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
+        val firebaseAuth = runCatching { Firebase.auth }.getOrNull()
+        if (firebaseAuth == null) {
+            trySend(null)
+            close()
+            return@callbackFlow
+        }
         val listener = FirebaseAuth.AuthStateListener { auth ->
             trySend(auth.currentUser)
         }
-        Firebase.auth.addAuthStateListener(listener)
-        trySend(Firebase.auth.currentUser)
+        firebaseAuth.addAuthStateListener(listener)
+        trySend(firebaseAuth.currentUser)
         awaitClose {
-            Firebase.auth.removeAuthStateListener(listener)
+            firebaseAuth.removeAuthStateListener(listener)
         }
     }
 
@@ -45,15 +70,12 @@ object GoogleAuthHelper {
      * on this device, using GetGoogleIdOption with filterByAuthorizedAccounts = true.
      */
     suspend fun attemptAutoSignIn(activityContext: Context): Result<FirebaseUser?> {
-        val existingUser = Firebase.auth.currentUser
+        val existingUser = currentUserOrNull()
         if (existingUser != null) {
             return Result.success(existingUser)
         }
 
-        val webClientId = runCatching {
-            activityContext.getString(R.string.default_web_client_id)
-        }.getOrNull().orEmpty()
-
+        val webClientId = resolveWebClientId(activityContext)
         if (webClientId.isBlank()) {
             Log.w("Auth", "default_web_client_id is missing; skipping auto sign-in")
             return Result.success(null)
@@ -96,12 +118,9 @@ object GoogleAuthHelper {
      * Launches the interactive Google Sign-In bottom sheet when the user taps Sync with Gmail.
      */
     suspend fun signInWithGoogle(activityContext: Context): Result<FirebaseUser> {
-        val webClientId = runCatching {
-            activityContext.getString(R.string.default_web_client_id)
-        }.getOrNull().orEmpty()
-
+        val webClientId = resolveWebClientId(activityContext)
         if (webClientId.isBlank()) {
-            val err = IllegalStateException("Google Sign-In client ID is not configured")
+            val err = IllegalStateException("Google Sign-In client ID is not configured in this build")
             Log.e("Auth", err.message, err)
             return Result.failure(err)
         }
