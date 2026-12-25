@@ -11,11 +11,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -41,13 +48,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -91,6 +101,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -107,6 +118,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -123,6 +135,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -130,9 +143,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -148,6 +162,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.ProductEntry
+import com.example.ui.theme.ChocolateSurface
+import com.example.ui.theme.OmeletteSurface
+import com.example.ui.theme.RosalineVermilion
+import com.example.ui.theme.SoftCardChocolate
+import com.example.ui.theme.SoftCardGreyDark
+import com.example.ui.theme.SoftCardGreyLight
+import com.example.ui.theme.SoftCardOmelette
+import com.example.ui.theme.SoftSheetDark
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -157,11 +179,6 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-
-private enum class ActiveScreenPage {
-    HOME,
-    SETTINGS
-}
 
 @Composable
 fun ProductTrackerScreen(
@@ -200,17 +217,43 @@ fun ProductTrackerScreen(
         }
     }
 
-    val activePage = when {
-        uiState.isSettingsOpen -> ActiveScreenPage.SETTINGS
-        else -> ActiveScreenPage.HOME
-    }
+    val isAddTakeoverOpen = uiState.isAddDialogOpen && uiState.editingProduct == null
+    val isEditSheetOpen = uiState.editingProduct != null
+    val activePage = if (uiState.isSettingsOpen) ActiveScreenPage.SETTINGS else ActiveScreenPage.HOME
+    val isSecondPageOpen = isEditSheetOpen
+    val sheetProgress by animateFloatAsState(
+        targetValue = if (isSecondPageOpen) 1f else 0f,
+        animationSpec = ReboundSprings.SheetProgress,
+        label = "sheet_stack_progress"
+    )
+    val density = LocalDensity.current
+    val topStatusInsetPx = WindowInsets.safeDrawing.getTop(density).toFloat()
 
     AnimatedContent(
         targetState = activePage,
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        label = "screen_page_transition"
+        transitionSpec = {
+            if (targetState == ActiveScreenPage.SETTINGS) {
+                (slideInHorizontally(
+                    initialOffsetX = { (it * 0.28f).toInt() },
+                    animationSpec = ReboundSprings.PageOffset
+                ) + fadeIn(ReboundSprings.PageFloat)) togetherWith
+                    (slideOutHorizontally(
+                        targetOffsetX = { -(it * 0.14f).toInt() },
+                        animationSpec = ReboundSprings.PageOffset
+                    ) + fadeOut(ReboundSprings.PageFloat))
+            } else {
+                (slideInHorizontally(
+                    initialOffsetX = { -(it * 0.14f).toInt() },
+                    animationSpec = ReboundSprings.PageOffset
+                ) + fadeIn(ReboundSprings.PageFloat)) togetherWith
+                    (slideOutHorizontally(
+                        targetOffsetX = { (it * 0.28f).toInt() },
+                        animationSpec = ReboundSprings.PageOffset
+                    ) + fadeOut(ReboundSprings.PageFloat))
+            }
+        },
+        label = "home_settings_page_transition",
+        modifier = modifier.fillMaxSize()
     ) { page ->
         when (page) {
             ActiveScreenPage.SETTINGS -> {
@@ -227,6 +270,7 @@ fun ProductTrackerScreen(
                     onToggleCountDayOne = { viewModel.setCountStartDayAsDayOne(it) },
                     onFontScaleChange = { viewModel.setFontScale(it) },
                     onSelectAppIcon = { viewModel.setSelectedAppIcon(context, it) },
+                    onSelectIconStyle = { viewModel.setSelectedIconStyle(it) },
                     onClearFinished = { viewModel.clearFinishedProducts() },
                     onResetAllData = { viewModel.clearAllProducts() },
                     onUpdateGithubRepo = { viewModel.setGithubRepo(it) },
@@ -238,189 +282,242 @@ fun ProductTrackerScreen(
             }
 
             ActiveScreenPage.HOME -> {
-                val isSecondPageOpen = uiState.isAddDialogOpen || uiState.editingProduct != null
-                val sheetProgress by animateFloatAsState(
-                    targetValue = if (isSecondPageOpen) 1f else 0f,
-                    animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
-                    label = "sheet_stack_progress"
-                )
-                val density = LocalDensity.current
-                val topStatusInsetPx = WindowInsets.safeDrawing.getTop(density).toFloat()
+                val hapticFeedback = LocalHapticFeedback.current
+                val takeoverExpansion = remember { Animatable(0f) }
+                var containerHeightPx by remember { mutableFloatStateOf(0f) }
+                val navBarBottomDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+                val restTrayHeightDp = 78.dp + navBarBottomDp
+                val restTrayHeightPx = with(density) { restTrayHeightDp.toPx() }
+                val topInsetDp = WindowInsets.statusBars.let {
+                    with(density) { it.getTop(density).toDp() }
+                }
+
+                // Keep expansion smoothly synced with ViewModel state (open via tap / close via back or save)
+                LaunchedEffect(isAddTakeoverOpen) {
+                    val target = if (isAddTakeoverOpen) 1f else 0f
+                    if (kotlin.math.abs(takeoverExpansion.value - target) > 0.005f) {
+                        takeoverExpansion.animateTo(
+                            targetValue = target,
+                            animationSpec = spring(
+                                dampingRatio = 0.86f,
+                                stiffness = if (isAddTakeoverOpen) 310f else 340f
+                            )
+                        )
+                    }
+                }
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            if (sheetProgress > 0.001f) {
-                                Color.Black
-                            } else {
-                                MaterialTheme.colorScheme.background
-                            }
-                        )
+                        .background(Color.Black)
+                        .onSizeChanged { containerHeightPx = it.height.toFloat() }
                 ) {
+                    val expansion = takeoverExpansion.value
+                    val travelDistancePx = (containerHeightPx - restTrayHeightPx).coerceAtLeast(1f)
+
+                    // Layer 1: Full-screen black takeover sitting underneath and smoothly revealing as the white sheet rises
+                    if (expansion > 0.01f || isAddTakeoverOpen) {
+                        BlackAddProductTakeover(
+                            availableTags = uiState.userSettings.allAvailableTags,
+                            isFullyOpen = isAddTakeoverOpen && expansion > 0.94f,
+                            onDismiss = {
+                                coroutineScope.launch {
+                                    viewModel.closeAddDialog()
+                                    takeoverExpansion.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = spring(
+                                            dampingRatio = 0.86f,
+                                            stiffness = 340f
+                                        )
+                                    )
+                                }
+                            },
+                            onConfirmAdd = { productName, selectedTag, imageUri, startTimeMillis ->
+                                viewModel.addProduct(productName, selectedTag, imageUri, startTimeMillis)
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    val revealAlpha = ((expansion - 0.14f) / 0.56f).coerceIn(0f, 1f)
+                                    alpha = revealAlpha
+                                    translationY = (1f - expansion) * 76.dp.toPx()
+                                }
+                        )
+                    }
+
+                    // Layer 2: Main white/themed rounded-bottom sheet — title, settings, filters & cards ALL glide upward with the swipe
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .padding(bottom = restTrayHeightDp)
                             .graphicsLayer {
-                                val scale = 1f - (0.09f * sheetProgress)
+                                val clampedProgress = sheetProgress.coerceAtLeast(0f)
+                                val scale = (1f - (0.09f * clampedProgress)).coerceIn(0.85f, 1.02f)
                                 scaleX = scale
                                 scaleY = scale
                                 transformOrigin = TransformOrigin(0.5f, 0f)
-                                translationY = (topStatusInsetPx + 6.dp.toPx()) * sheetProgress
-                                val cornerRadiusPx = 22.dp.toPx() * sheetProgress
+                                translationY = ((topStatusInsetPx + 6.dp.toPx()) * clampedProgress) - (expansion * travelDistancePx)
+                                val topRadiusPx = (22.dp.toPx() * clampedProgress).coerceAtLeast(0f)
+                                val bottomRadiusPx = 38.dp.toPx()
                                 shape = RoundedCornerShape(
-                                    topStart = cornerRadiusPx.toDp(),
-                                    topEnd = cornerRadiusPx.toDp()
+                                    topStart = topRadiusPx.toDp(),
+                                    topEnd = topRadiusPx.toDp(),
+                                    bottomStart = bottomRadiusPx.toDp(),
+                                    bottomEnd = bottomRadiusPx.toDp()
                                 )
-                                clip = sheetProgress > 0.001f
+                                clip = true
                             }
                     ) {
-                        val seamBackgroundColor = if (uiState.userSettings.darkModeEnabled) {
-                            Color(0xFF000000)
+                        val sheetBackgroundColor = if (uiState.userSettings.darkModeEnabled) {
+                            SoftSheetDark
                         } else {
                             when (uiState.userSettings.selectedTheme) {
-                                com.example.data.AppThemeOption.CLASSIC_WHITE -> Color(0xFFF3F4F6)
-                                com.example.data.AppThemeOption.CHOCOLATE_MILKSHAKE -> Color(0xFFEBE0D3)
-                                com.example.data.AppThemeOption.BREAD_OMELETTE -> Color(0xFFF5ECCB)
+                                com.example.data.AppThemeOption.CLASSIC_WHITE -> Color(0xFFFFFFFF)
+                                com.example.data.AppThemeOption.CHOCOLATE_MILKSHAKE -> ChocolateSurface
+                                com.example.data.AppThemeOption.BREAD_OMELETTE -> OmeletteSurface
                             }
                         }
 
                         val cardSurfaceColor = if (uiState.userSettings.darkModeEnabled) {
-                            Color(0xFF141518)
+                            SoftCardGreyDark
                         } else {
                             when (uiState.userSettings.selectedTheme) {
-                                com.example.data.AppThemeOption.CLASSIC_WHITE -> Color(0xFFFFFFFF)
-                                com.example.data.AppThemeOption.CHOCOLATE_MILKSHAKE -> Color(0xFFF7EFE6)
-                                com.example.data.AppThemeOption.BREAD_OMELETTE -> Color(0xFFFFFAEA)
+                                com.example.data.AppThemeOption.CLASSIC_WHITE -> SoftCardGreyLight
+                                com.example.data.AppThemeOption.CHOCOLATE_MILKSHAKE -> SoftCardChocolate
+                                com.example.data.AppThemeOption.BREAD_OMELETTE -> SoftCardOmelette
                             }
                         }
 
-                        Scaffold(
-                            modifier = Modifier.fillMaxSize(),
-                            contentWindowInsets = WindowInsets.safeDrawing,
-                            containerColor = seamBackgroundColor,
-                            snackbarHost = {
-                                SnackbarHost(hostState = snackbarHostState)
-                            }
-                        ) { innerPadding ->
-                        val listState = rememberLazyListState()
-                        val expandRangeDp = 60.dp
-                        val expandRangePx = with(density) { expandRangeDp.toPx() }
-                        val collapseFraction by remember(expandRangePx) {
-                            derivedStateOf {
-                                if (listState.firstVisibleItemIndex > 0) {
-                                    1f
-                                } else {
-                                    (listState.firstVisibleItemScrollOffset.toFloat() / expandRangePx.coerceAtLeast(1f))
-                                        .coerceIn(0f, 1f)
+                            Scaffold(
+                                modifier = Modifier.fillMaxSize(),
+                                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                                containerColor = sheetBackgroundColor,
+                                snackbarHost = {
+                                    SnackbarHost(
+                                        hostState = snackbarHostState,
+                                        modifier = Modifier.padding(bottom = 12.dp)
+                                    )
                                 }
-                            }
-                        }
-                        val isScrolled by remember {
-                            derivedStateOf {
-                                listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 4
-                            }
-                        }
-                        val contentGraphicsLayer = rememberGraphicsLayer()
-                        val headerBlurLayer = rememberGraphicsLayer()
-                        var viewportHeightPx by remember { mutableIntStateOf(0) }
+                            ) { _ ->
+                                val listState = rememberLazyListState()
+                                val expandRangeDp = 44.dp
+                                val expandRangePx = with(density) { expandRangeDp.toPx() }
+                                val collapseFraction by remember(expandRangePx) {
+                                    derivedStateOf {
+                                        if (listState.firstVisibleItemIndex > 0) {
+                                            1f
+                                        } else {
+                                            (listState.firstVisibleItemScrollOffset.toFloat() / expandRangePx.coerceAtLeast(1f))
+                                                .coerceIn(0f, 1f)
+                                        }
+                                    }
+                                }
+                                val isScrolled by remember {
+                                    derivedStateOf {
+                                        listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 4
+                                    }
+                                }
+                                val contentGraphicsLayer = rememberGraphicsLayer()
+                                val headerBlurLayer = rememberGraphicsLayer()
 
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(seamBackgroundColor)
-                                .onSizeChanged { viewportHeightPx = it.height },
-                            contentAlignment = Alignment.TopCenter
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .widthIn(max = 640.dp)
-                            ) {
-                                LazyColumn(
-                                    state = listState,
+                                Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .drawWithContent {
-                                            contentGraphicsLayer.record {
-                                                drawRect(seamBackgroundColor)
-                                                this@drawWithContent.drawContent()
-                                            }
-                                            drawLayer(contentGraphicsLayer)
-                                        }
-                                        .testTag("product_list"),
-                                    contentPadding = PaddingValues(
-                                        start = 0.dp,
-                                        end = 0.dp,
-                                        top = innerPadding.calculateTopPadding() + 88.dp,
-                                        bottom = innerPadding.calculateBottomPadding() + 104.dp
-                                    ),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        .background(sheetBackgroundColor),
+                                    contentAlignment = Alignment.TopCenter
                                 ) {
-                                    item(key = "header_expand_spacer") {
-                                        Spacer(modifier = Modifier.height(expandRangeDp))
-                                    }
-
-                                    item(key = "summary") {
-                                        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
-                                            TrackerSummaryBanner(
-                                                activeCount = uiState.activeCount,
-                                                finishedCount = uiState.finishedCount
-                                            )
-                                        }
-                                    }
-
-                                    if (uiState.allProducts.isNotEmpty()) {
-                                        item(key = "filters") {
-                                            Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
-                                                FilterPillsRow(
-                                                    selectedFilter = uiState.selectedFilter,
-                                                    onSelectFilter = viewModel::setFilter
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    if (uiState.allProducts.isEmpty()) {
-                                        item(key = "empty_all") {
-                                            EmptyProductsCard(
-                                                cardColor = cardSurfaceColor,
-                                                isSyncing = uiState.cloudSync.isSyncing,
-                                                isSignedIn = uiState.cloudSync.isSignedIn,
-                                                onRestoreFromGmail = {
-                                                    viewModel.syncWithGmail(context) { message ->
-                                                        coroutineScope.launch {
-                                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                                            snackbarHostState.showSnackbar(
-                                                                message = message,
-                                                                duration = SnackbarDuration.Short
-                                                            )
-                                                        }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .widthIn(max = 640.dp)
+                                    ) {
+                                        LazyColumn(
+                                            state = listState,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .drawWithContent {
+                                                    contentGraphicsLayer.record {
+                                                        drawRect(sheetBackgroundColor)
+                                                        this@drawWithContent.drawContent()
+                                                    }
+                                                    drawLayer(contentGraphicsLayer)
+                                                }
+                                                .testTag("product_list"),
+                                            contentPadding = PaddingValues(
+                                                start = 20.dp,
+                                                end = 20.dp,
+                                                top = topInsetDp + 96.dp,
+                                                bottom = 24.dp
+                                            ),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)
+                                        ) {
+                                            if (uiState.allProducts.isNotEmpty()) {
+                                                item(key = "summary_and_filters") {
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(bottom = 4.dp)
+                                                            .animateItem(
+                                                                fadeInSpec = ReboundSprings.ItemFade,
+                                                                placementSpec = ReboundSprings.ItemPlacement,
+                                                                fadeOutSpec = ReboundSprings.ItemFade
+                                                            ),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        TrackerSummaryBanner(
+                                                            activeCount = uiState.activeCount,
+                                                            finishedCount = uiState.finishedCount
+                                                        )
+                                                        FilterPillsRow(
+                                                            selectedFilter = uiState.selectedFilter,
+                                                            onSelectFilter = viewModel::setFilter
+                                                        )
                                                     }
                                                 }
-                                            )
-                                        }
-                                    } else if (uiState.filteredProducts.isEmpty()) {
-                                        item(key = "empty_filter") {
-                                            EmptyFilterCard(
-                                                cardColor = cardSurfaceColor,
-                                                onResetFilter = { viewModel.setFilter(ProductFilter.ALL) }
-                                            )
-                                        }
-                                    } else if (uiState.isGridView) {
-                                        val gridRows = uiState.filteredProducts.chunked(2)
-                                        items(
-                                            items = gridRows,
-                                            key = { row -> "grid_row_${row.joinToString("_") { it.id.toString() }}" }
-                                        ) { rowProducts ->
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(IntrinsicSize.Max),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                rowProducts.forEach { product ->
-                                                    ProductGridItemCard(
+                                            }
+
+                                            if (uiState.allProducts.isEmpty()) {
+                                                item(key = "empty_all") {
+                                                    EmptyProductsCard(
+                                                        cardColor = cardSurfaceColor,
+                                                        isSyncing = uiState.cloudSync.isSyncing,
+                                                        isSignedIn = uiState.cloudSync.isSignedIn,
+                                                        onRestoreFromGmail = {
+                                                            viewModel.syncWithGmail(context) { message ->
+                                                                coroutineScope.launch {
+                                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                                    snackbarHostState.showSnackbar(
+                                                                        message = message,
+                                                                        duration = SnackbarDuration.Short
+                                                                    )
+                                                                }
+                                                            }
+                                                        },
+                                                        modifier = Modifier.animateItem(
+                                                            fadeInSpec = ReboundSprings.ItemFade,
+                                                            placementSpec = ReboundSprings.ItemPlacement,
+                                                            fadeOutSpec = ReboundSprings.ItemFade
+                                                        )
+                                                    )
+                                                }
+                                            } else if (uiState.filteredProducts.isEmpty()) {
+                                                item(key = "empty_filter") {
+                                                    EmptyFilterCard(
+                                                        cardColor = cardSurfaceColor,
+                                                        onResetFilter = { viewModel.setFilter(ProductFilter.ALL) },
+                                                        modifier = Modifier.animateItem(
+                                                            fadeInSpec = ReboundSprings.ItemFade,
+                                                            placementSpec = ReboundSprings.ItemPlacement,
+                                                            fadeOutSpec = ReboundSprings.ItemFade
+                                                        )
+                                                    )
+                                                }
+                                            } else {
+                                                items(
+                                                    items = uiState.filteredProducts,
+                                                    key = { it.id }
+                                                ) { product ->
+                                                    ProductItemCard(
                                                         product = product,
                                                         nowMillis = uiState.nowMillis,
                                                         countStartAsDayOne = uiState.userSettings.countStartDayAsDayOne,
@@ -477,213 +574,214 @@ fun ProductTrackerScreen(
                                                                 }
                                                             }
                                                         },
-                                                        modifier = Modifier.weight(1f)
+                                                        modifier = Modifier.animateItem(
+                                                            fadeInSpec = ReboundSprings.ItemFade,
+                                                            placementSpec = ReboundSprings.ItemPlacement,
+                                                            fadeOutSpec = ReboundSprings.ItemFade
+                                                        )
                                                     )
-                                                }
-                                                if (rowProducts.size == 1) {
-                                                    Spacer(modifier = Modifier.weight(1f))
                                                 }
                                             }
                                         }
-                                    } else {
-                                        items(
-                                            items = uiState.filteredProducts,
-                                            key = { it.id }
-                                        ) { product ->
-                                            ProductItemCard(
-                                                product = product,
-                                                nowMillis = uiState.nowMillis,
-                                                countStartAsDayOne = uiState.userSettings.countStartDayAsDayOne,
-                                                cardColor = cardSurfaceColor,
-                                                onStopClick = {
-                                                    viewModel.stopProduct(product) { stoppedItem, days ->
-                                                        val unit = if (days == 1L) "day" else "days"
-                                                        coroutineScope.launch {
-                                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                                            snackbarHostState.showSnackbar(
-                                                                message = context.getString(
-                                                                    R.string.snackbar_stopped,
-                                                                    stoppedItem.name,
-                                                                    days,
-                                                                    unit
-                                                                ),
-                                                                duration = SnackbarDuration.Short
+
+                                        // Minimal translucent sticky header with vermilion Rosaline wordmark
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .align(Alignment.TopCenter)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .matchParentSize()
+                                                    .background(sheetBackgroundColor.copy(alpha = if (isScrolled) 0.92f else 1f))
+                                                    .clipToBounds()
+                                            ) {
+                                                if (isScrolled) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .blur(
+                                                                radius = 6.dp,
+                                                                edgeTreatment = BlurredEdgeTreatment.Rectangle
                                                             )
-                                                        }
-                                                    }
-                                                },
-                                                onRestartClick = {
-                                                    viewModel.restartProduct(product) { restartedName ->
-                                                        coroutineScope.launch {
-                                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                                            snackbarHostState.showSnackbar(
-                                                                message = context.getString(
-                                                                    R.string.snackbar_restarted,
-                                                                    restartedName
-                                                                ),
-                                                                duration = SnackbarDuration.Short
-                                                            )
-                                                        }
-                                                    }
-                                                },
-                                                onEditClick = {
-                                                    viewModel.openEditDialog(product)
-                                                },
-                                                onDeleteClick = {
-                                                    viewModel.deleteProduct(product) { deletedItem ->
-                                                        coroutineScope.launch {
-                                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                                            val result = snackbarHostState.showSnackbar(
-                                                                message = context.getString(
-                                                                    R.string.snackbar_deleted,
-                                                                    deletedItem.name
-                                                                ),
-                                                                actionLabel = context.getString(R.string.snackbar_undo),
-                                                                duration = SnackbarDuration.Short
-                                                            )
-                                                            if (result == SnackbarResult.ActionPerformed) {
-                                                                viewModel.undoDelete(deletedItem)
+                                                            .drawBehind {
+                                                                val w = size.width.toInt()
+                                                                val h = size.height.toInt()
+                                                                if (w > 0 && h > 0) {
+                                                                    headerBlurLayer.record(size = IntSize(w, h)) {
+                                                                        drawRect(sheetBackgroundColor)
+                                                                        drawLayer(contentGraphicsLayer)
+                                                                    }
+                                                                    drawLayer(headerBlurLayer)
+                                                                }
                                                             }
-                                                        }
-                                                    }
+                                                    )
                                                 }
-                                            )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(
+                                                            Brush.verticalGradient(
+                                                                0.0f to sheetBackgroundColor.copy(alpha = if (isScrolled) 0.45f else 1f),
+                                                                1.0f to sheetBackgroundColor.copy(alpha = if (isScrolled) 0.30f else 1f)
+                                                            )
+                                                        )
+                                                )
+                                            }
+
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(
+                                                        top = topInsetDp + lerp(28.dp, 12.dp, collapseFraction),
+                                                        bottom = lerp(16.dp, 10.dp, collapseFraction),
+                                                        start = 20.dp,
+                                                        end = 12.dp
+                                                    )
+                                            ) {
+                                                TrackerGreetingBar(
+                                                    collapseFraction = collapseFraction,
+                                                    onOpenSettings = { viewModel.openSettings() }
+                                                )
+                                            }
+
+                                            if (isScrolled) {
+                                                HorizontalDivider(
+                                                    modifier = Modifier.align(Alignment.BottomCenter),
+                                                    thickness = 0.6.dp,
+                                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                                )
+                                            }
                                         }
                                     }
                                 }
-
-                                // Blurred sticky header overlay matching background colour itself
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .align(Alignment.TopCenter)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .matchParentSize()
-                                            .background(seamBackgroundColor)
-                                            .clipToBounds()
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .blur(
-                                                    radius = 6.dp,
-                                                    edgeTreatment = BlurredEdgeTreatment.Rectangle
-                                                )
-                                                .drawBehind {
-                                                    val w = size.width.toInt()
-                                                    val h = size.height.toInt()
-                                                    if (w > 0 && h > 0) {
-                                                        headerBlurLayer.record(size = IntSize(w, h)) {
-                                                            drawRect(seamBackgroundColor)
-                                                            drawLayer(contentGraphicsLayer)
-                                                        }
-                                                        drawLayer(headerBlurLayer)
-                                                    }
-                                                }
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        0.0f to seamBackgroundColor.copy(alpha = 0.34f),
-                                                        0.75f to seamBackgroundColor.copy(alpha = 0.28f),
-                                                        1.0f to seamBackgroundColor.copy(alpha = 0.22f)
-                                                    )
-                                                )
-                                        )
-                                    }
-
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(
-                                                top = innerPadding.calculateTopPadding() + lerp(64.dp, 20.dp, collapseFraction),
-                                                bottom = lerp(14.dp, 10.dp, collapseFraction),
-                                                start = 20.dp,
-                                                end = 20.dp
-                                            )
-                                    ) {
-                                        TrackerGreetingBar(
-                                            collapseFraction = collapseFraction,
-                                            isGridView = uiState.isGridView,
-                                            onToggleGridView = { viewModel.toggleGridView() },
-                                            onOpenSettings = { viewModel.openSettings() }
-                                        )
-                                    }
-
-                                    if (isScrolled) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.align(Alignment.BottomCenter),
-                                            thickness = 0.6.dp,
-                                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)
-                                        )
-                                    }
-                                }
                             }
 
-                            // Full-width Rounded-Top Bottom Tab Bar contrasting cleanly against the seam background
-                            val tabBarShape = RoundedCornerShape(
-                                topStart = 28.dp,
-                                topEnd = 28.dp
-                            )
-
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .align(Alignment.BottomCenter)
-                                    .testTag("bottom_nav_bar"),
-                                shape = tabBarShape,
-                                color = cardSurfaceColor,
-                                shadowElevation = 10.dp
-                            ) {
+                            // Dimming overlay inside the receded first page when Add/Edit sheet opens
+                            if (sheetProgress > 0.01f) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(
-                                            top = 12.dp,
-                                            bottom = innerPadding.calculateBottomPadding() + 10.dp
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    IconButton(
-                                        onClick = { viewModel.openAddDialog() },
-                                        modifier = Modifier
-                                            .size(54.dp)
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("add_product_fab")
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(id = R.drawable.ic_ms_rounded_add),
-                                            contentDescription = stringResource(R.string.fab_add_product),
-                                            tint = MaterialTheme.colorScheme.onBackground,
-                                            modifier = Modifier.requiredSize(46.dp)
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = (0.36f * sheetProgress).coerceIn(0f, 1f)))
+                                        .clickable(
+                                            enabled = isSecondPageOpen,
+                                            onClick = {
+                                                when {
+                                                    uiState.editingProduct != null -> viewModel.closeEditDialog()
+                                                    uiState.isAddDialogOpen -> viewModel.closeAddDialog()
+                                                }
+                                            }
                                         )
-                                    }
-                                }
+                                )
                             }
                         }
-                    }
 
-                        // Dimming overlay inside the receded first page so its top peeking strip looks medium grey like the reference image
-                        if (sheetProgress > 0.01f) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.36f * sheetProgress))
-                                    .clickable(
-                                        enabled = isSecondPageOpen,
-                                        onClick = {
-                                            if (uiState.editingProduct != null) {
-                                                viewModel.closeEditDialog()
-                                            } else {
-                                                viewModel.closeAddDialog()
+                    // Layer 3: Interactive bottom swipe/tap tray ("↑ swipe to add") — fades out immediately as user swipes up
+                    var isDraggingTray by remember { mutableStateOf(false) }
+                    if (!isAddTakeoverOpen || isDraggingTray) {
+                        val swipeInteractionSource = remember { MutableInteractionSource() }
+                        val trayFadeAlpha = (1f - expansion * 4.5f).coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(restTrayHeightDp)
+                                .align(Alignment.BottomCenter)
+                                .pointerInput(travelDistancePx) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = {
+                                            isDraggingTray = true
+                                        },
+                                        onVerticalDrag = { _, dragAmount ->
+                                            val deltaFraction = -dragAmount / travelDistancePx
+                                            val next = (takeoverExpansion.value + deltaFraction).coerceIn(0f, 1f)
+                                            coroutineScope.launch {
+                                                takeoverExpansion.snapTo(next)
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            val shouldOpen = takeoverExpansion.value >= 0.22f
+                                            isDraggingTray = false
+                                            coroutineScope.launch {
+                                                if (shouldOpen) {
+                                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    viewModel.openAddDialog()
+                                                    takeoverExpansion.animateTo(
+                                                        targetValue = 1f,
+                                                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 310f)
+                                                    )
+                                                } else {
+                                                    takeoverExpansion.animateTo(
+                                                        targetValue = 0f,
+                                                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 340f)
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            val shouldOpen = takeoverExpansion.value >= 0.22f
+                                            isDraggingTray = false
+                                            coroutineScope.launch {
+                                                if (shouldOpen) {
+                                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    viewModel.openAddDialog()
+                                                    takeoverExpansion.animateTo(
+                                                        targetValue = 1f,
+                                                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 310f)
+                                                    )
+                                                } else {
+                                                    takeoverExpansion.animateTo(
+                                                        targetValue = 0f,
+                                                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 340f)
+                                                    )
+                                                }
                                             }
                                         }
                                     )
-                            )
+                                }
+                                .clickable(
+                                    enabled = !isDraggingTray && expansion < 0.12f,
+                                    interactionSource = swipeInteractionSource,
+                                    indication = null,
+                                    onClick = {
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.openAddDialog()
+                                    }
+                                )
+                                .windowInsetsPadding(WindowInsets.navigationBars)
+                                .testTag("bottom_nav_bar"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        alpha = trayFadeAlpha
+                                        translationY = -expansion * 28.dp.toPx()
+                                    }
+                                    .testTag("add_product_fab")
+                            ) {
+                                Icon(
+                                    imageVector = appIconVector(
+                                        id = AppIconId.ArrowLeft,
+                                        style = com.example.data.AppIconStyle.BOLD
+                                    ),
+                                    contentDescription = stringResource(R.string.fab_add_product),
+                                    tint = Color.White.copy(alpha = 0.9f),
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .rotate(90f)
+                                )
+                                Text(
+                                    text = stringResource(R.string.swipe_to_record),
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.2.sp
+                                    ),
+                                    color = Color.White.copy(alpha = 0.85f)
+                                )
+                            }
                         }
                     }
 
@@ -691,20 +789,18 @@ fun ProductTrackerScreen(
                     var activeSheetProduct by remember { mutableStateOf<ProductEntry?>(null) }
                     if (uiState.editingProduct != null) {
                         activeSheetProduct = uiState.editingProduct
-                    } else if (uiState.isAddDialogOpen) {
-                        activeSheetProduct = null
                     }
 
-                    // Bottom-to-top Second Page Sheet ("Start tracking a Product" / "Edit Product")
+                    // Bottom-to-top Second Page Sheet for editing an existing product
                     AnimatedVisibility(
-                        visible = isSecondPageOpen,
+                        visible = isEditSheetOpen,
                         enter = slideInVertically(
                             initialOffsetY = { fullHeight -> fullHeight },
-                            animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
+                            animationSpec = ReboundSprings.SheetOffset
                         ),
                         exit = slideOutVertically(
                             targetOffsetY = { fullHeight -> fullHeight },
-                            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                            animationSpec = ReboundSprings.SheetOffset
                         ),
                         modifier = Modifier.fillMaxSize()
                     ) {
@@ -736,11 +832,7 @@ fun ProductTrackerScreen(
                                 viewModel.addCustomTag(newTag)
                             },
                             onDismiss = {
-                                if (uiState.editingProduct != null) {
-                                    viewModel.closeEditDialog()
-                                } else {
-                                    viewModel.closeAddDialog()
-                                }
+                                viewModel.closeEditDialog()
                             },
                             onConfirmAdd = { productName, selectedTag, imageUri, startTimeMillis ->
                                 val editingTarget = uiState.editingProduct
@@ -752,8 +844,6 @@ fun ProductTrackerScreen(
                                         imageUri = imageUri,
                                         startTimeMillis = startTimeMillis
                                     )
-                                } else {
-                                    viewModel.addProduct(productName, selectedTag, imageUri, startTimeMillis)
                                 }
                             }
                         )
@@ -764,16 +854,19 @@ fun ProductTrackerScreen(
     }
 }
 
+private enum class ActiveScreenPage {
+    HOME,
+    SETTINGS
+}
+
 
 @Composable
 private fun TrackerGreetingBar(
     collapseFraction: Float,
-    isGridView: Boolean,
-    onToggleGridView: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    val headingFontSize = lerp(40.sp, 26.sp, collapseFraction)
-    val headingLineHeight = lerp(44.sp, 30.sp, collapseFraction)
+    val headingFontSize = lerp(34.sp, 24.sp, collapseFraction)
+    val headingLineHeight = lerp(38.sp, 28.sp, collapseFraction)
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -781,13 +874,14 @@ private fun TrackerGreetingBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "${stringResource(R.string.app_name)}.",
+            text = stringResource(R.string.app_name),
             style = MaterialTheme.typography.headlineLarge.copy(
                 fontSize = headingFontSize,
-                lineHeight = headingLineHeight
+                lineHeight = headingLineHeight,
+                letterSpacing = (-0.8).sp
             ),
-            fontWeight = FontWeight.Black,
-            color = MaterialTheme.colorScheme.onBackground,
+            fontWeight = FontWeight.ExtraBold,
+            color = RosalineVermilion,
             modifier = Modifier
                 .weight(1f)
                 .testTag("greeting_heading")
@@ -795,45 +889,28 @@ private fun TrackerGreetingBar(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-            IconButton(
-                onClick = onToggleGridView,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("toggle_grid_view_button")
-            ) {
-                Icon(
-                    painter = painterResource(
-                        id = if (isGridView) {
-                            R.drawable.ic_ms_rounded_view_agenda
-                        } else {
-                            R.drawable.ic_ms_rounded_grid_view
-                        }
-                    ),
-                    contentDescription = stringResource(
-                        if (isGridView) {
-                            R.string.cd_switch_to_list_view
-                        } else {
-                            R.string.cd_switch_to_grid_view
-                        }
-                    ),
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-
+            val settingsBtnInteractionSource = remember { MutableInteractionSource() }
             IconButton(
                 onClick = onOpenSettings,
+                interactionSource = settingsBtnInteractionSource,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
+                    .reboundPress(
+                        interactionSource = settingsBtnInteractionSource,
+                        pressedScale = 0.85f
+                    )
                     .testTag("open_settings_button")
             ) {
+                val settingsIconSize = with(androidx.compose.ui.platform.LocalDensity.current) {
+                    headingFontSize.toDp() * 0.82f
+                }
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_ms_rounded_settings),
+                    imageVector = appIconVector(AppIconId.Gear),
                     contentDescription = "Settings",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(30.dp)
+                    tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+                    modifier = Modifier.size(settingsIconSize)
                 )
             }
         }
@@ -848,46 +925,26 @@ private fun TrackerSummaryBanner(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 12.dp)
+            .padding(horizontal = 4.dp)
             .testTag("summary_banner"),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SummaryStatColumn(
-            value = activeCount.toString(),
-            label = stringResource(R.string.summary_active_label),
-            valueColor = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f)
-        )
-        SummaryStatColumn(
-            value = finishedCount.toString(),
-            label = stringResource(R.string.summary_finished_label),
-            valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-@Composable
-private fun SummaryStatColumn(
-    value: String,
-    label: String,
-    valueColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
         Text(
-            text = value,
-            style = MaterialTheme.typography.headlineMedium,
-            color = valueColor,
-            fontWeight = FontWeight.ExtraBold
+            text = "$activeCount ${stringResource(R.string.summary_active_label)}",
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = RosalineVermilion
         )
         Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
+            text = "·",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = "$finishedCount ${stringResource(R.string.summary_finished_label)}",
+            style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -901,31 +958,28 @@ private fun FilterPillsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 6.dp)
+            .padding(horizontal = 2.dp, vertical = 2.dp)
             .testTag("filter_pills_row"),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.Bottom
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         SegmentedFilterItem(
             selected = selectedFilter == ProductFilter.ALL,
             label = stringResource(R.string.filter_all),
             onClick = { onSelectFilter(ProductFilter.ALL) },
-            testTag = "filter_all_chip",
-            modifier = Modifier.alignByBaseline()
+            testTag = "filter_all_chip"
         )
         SegmentedFilterItem(
             selected = selectedFilter == ProductFilter.ACTIVE,
             label = stringResource(R.string.filter_active),
             onClick = { onSelectFilter(ProductFilter.ACTIVE) },
-            testTag = "filter_active_chip",
-            modifier = Modifier.alignByBaseline()
+            testTag = "filter_active_chip"
         )
         SegmentedFilterItem(
             selected = selectedFilter == ProductFilter.FINISHED,
             label = stringResource(R.string.filter_finished),
             onClick = { onSelectFilter(ProductFilter.FINISHED) },
-            testTag = "filter_finished_chip",
-            modifier = Modifier.alignByBaseline()
+            testTag = "filter_finished_chip"
         )
     }
 }
@@ -942,34 +996,33 @@ private fun SegmentedFilterItem(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.onBackground
         } else {
-            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
         },
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.85f,
+            stiffness = 460f
+        ),
         label = "filterContentColor"
     )
-    val fontSizeSp by animateFloatAsState(
-        targetValue = if (selected) 30f else 20f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        label = "filterFontSize"
-    )
+    val interactionSource = remember { MutableInteractionSource() }
 
     Text(
         text = label,
-        style = MaterialTheme.typography.headlineMedium.copy(
-            fontSize = fontSizeSp.sp,
-            lineHeight = (fontSizeSp + 4f).sp,
-            fontWeight = if (selected) FontWeight.Black else FontWeight.Bold,
-            letterSpacing = if (selected) (-0.6).sp else (-0.3).sp
+        style = MaterialTheme.typography.titleMedium.copy(
+            fontSize = if (selected) 16.sp else 14.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
         ),
         color = contentColor,
         maxLines = 1,
         modifier = modifier
+            .minimumInteractiveComponentSize()
+            .reboundPress(interactionSource = interactionSource, pressedScale = 0.92f)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
-            .padding(vertical = 4.dp)
+            .padding(vertical = 4.dp, horizontal = 2.dp)
             .testTag(testTag)
     )
 }
@@ -983,7 +1036,8 @@ private fun ProductItemCard(
     onStopClick: () -> Unit,
     onRestartClick: () -> Unit,
     onEditClick: () -> Unit,
-    onDeleteClick: () -> Unit
+    onDeleteClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val daysUsed = product.elapsedDaysCount(nowMillis, countStartAsDayOne)
     val productBitmap = remember(product.imageUri) {
@@ -1000,7 +1054,7 @@ private fun ProductItemCard(
     }
 
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("product_card_${product.id}"),
         shape = RoundedCornerShape(24.dp),
@@ -1039,7 +1093,7 @@ private fun ProductItemCard(
 
                     if (!product.tag.isNullOrBlank()) {
                         Surface(
-                            shape = CircleShape,
+                            shape = com.example.ui.theme.SquircleShape(12.dp),
                             color = MaterialTheme.colorScheme.primary,
                             border = BorderStroke(1.8.dp, cardColor),
                             modifier = Modifier
@@ -1053,7 +1107,7 @@ private fun ProductItemCard(
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 Icon(
-                                    painter = painterResource(id = resolveTagIconRes(product.tag)),
+                                    imageVector = resolveTagIcon(product.tag),
                                     contentDescription = product.tag,
                                     tint = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(15.dp)
@@ -1142,7 +1196,7 @@ private fun ProductItemCard(
                                 modifier = Modifier.testTag("edit_product_button_${product.id}")
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.ic_ms_rounded_edit),
+                                    imageVector = appIconVector(AppIconId.PencilSimple),
                                     contentDescription = "Edit product",
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -1155,7 +1209,7 @@ private fun ProductItemCard(
                                 modifier = Modifier.testTag("delete_product_button_${product.id}")
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.ic_ms_rounded_delete),
+                                    imageVector = appIconVector(AppIconId.Trash),
                                     contentDescription = stringResource(R.string.btn_delete_product),
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -1166,14 +1220,14 @@ private fun ProductItemCard(
                             if (product.isActive) {
                                 PopOutButton(
                                     onClick = onStopClick,
-                                    shape = RoundedCornerShape(50),
+                                    shape = com.example.ui.theme.AppButtonSquircle,
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary,
                                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                                     modifier = Modifier.testTag("stop_timer_button_${product.id}")
                                 ) {
                                     Icon(
-                                        painter = painterResource(id = R.drawable.ic_ms_rounded_stop),
+                                        imageVector = appIconVector(AppIconId.Stop),
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -1186,7 +1240,7 @@ private fun ProductItemCard(
                             } else {
                                 PopOutButton(
                                     onClick = onRestartClick,
-                                    shape = RoundedCornerShape(50),
+                                    shape = com.example.ui.theme.AppButtonSquircle,
                                     containerColor = popOutLightContainerColor(),
                                     contentColor = MaterialTheme.colorScheme.onSurface,
                                     border = popOutLightBorderStroke(),
@@ -1194,7 +1248,7 @@ private fun ProductItemCard(
                                     modifier = Modifier.testTag("restart_product_button_${product.id}")
                                 ) {
                                     Icon(
-                                        painter = painterResource(id = R.drawable.ic_ms_rounded_refresh),
+                                        imageVector = appIconVector(AppIconId.ArrowsClockwise),
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -1230,11 +1284,11 @@ private fun ProductItemCard(
                     ) {
                         if (!product.tag.isNullOrBlank()) {
                             Icon(
-                                painter = painterResource(id = resolveTagIconRes(product.tag)),
+                                imageVector = resolveTagIcon(product.tag),
                                 contentDescription = product.tag,
                                 tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(40.dp)
                                     .testTag("product_tag_icon_${product.id}")
                             )
                         }
@@ -1301,7 +1355,7 @@ private fun ProductItemCard(
                             modifier = Modifier.testTag("edit_product_button_${product.id}")
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.ic_ms_rounded_edit),
+                                imageVector = appIconVector(AppIconId.PencilSimple),
                                 contentDescription = "Edit product",
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1314,7 +1368,7 @@ private fun ProductItemCard(
                             modifier = Modifier.testTag("delete_product_button_${product.id}")
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.ic_ms_rounded_delete),
+                                imageVector = appIconVector(AppIconId.Trash),
                                 contentDescription = stringResource(R.string.btn_delete_product),
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1325,14 +1379,14 @@ private fun ProductItemCard(
                         if (product.isActive) {
                             PopOutButton(
                                 onClick = onStopClick,
-                                shape = RoundedCornerShape(50),
+                                shape = com.example.ui.theme.AppButtonSquircle,
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary,
                                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                                 modifier = Modifier.testTag("stop_timer_button_${product.id}")
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.ic_ms_rounded_stop),
+                                    imageVector = appIconVector(AppIconId.Stop),
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -1345,7 +1399,7 @@ private fun ProductItemCard(
                         } else {
                             PopOutButton(
                                 onClick = onRestartClick,
-                                shape = RoundedCornerShape(50),
+                                shape = com.example.ui.theme.AppButtonSquircle,
                                 containerColor = popOutLightContainerColor(),
                                 contentColor = MaterialTheme.colorScheme.onSurface,
                                 border = popOutLightBorderStroke(),
@@ -1353,7 +1407,7 @@ private fun ProductItemCard(
                                 modifier = Modifier.testTag("restart_product_button_${product.id}")
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.ic_ms_rounded_refresh),
+                                    imageVector = appIconVector(AppIconId.ArrowsClockwise),
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -1391,27 +1445,29 @@ private fun ProductTagBadge(
     )
 }
 
-internal fun resolveTagIconRes(tag: String): Int {
-    val normalized = tag.trim().lowercase(Locale.ROOT)
-    return when {
+@Composable
+internal fun resolveTagIcon(tag: String): ImageVector {
+    val normalized = remember(tag) { tag.trim().lowercase(Locale.ROOT) }
+    val iconId = when {
         normalized == "bodywash" || normalized.contains("body wash") || normalized.contains("shower") ->
-            R.drawable.ic_tag_bodywash
+            AppIconId.Shower
         normalized == "shampoo" || normalized.contains("shampoo") || normalized.contains("hair wash") ->
-            R.drawable.ic_tag_shampoo
+            AppIconId.SprayBottle
         normalized == "conditioner" || normalized.contains("conditioner") || normalized.contains("serum") ->
-            R.drawable.ic_tag_conditioner
+            AppIconId.Sparkle
         normalized == "toothpaste" || normalized.contains("tooth") || normalized.contains("mouth") || normalized.contains("dental") ->
-            R.drawable.ic_tag_toothpaste
+            AppIconId.Tooth
         normalized == "face cleanser" || normalized.contains("face") || normalized.contains("cleanser") || normalized.contains("toner") ->
-            R.drawable.ic_tag_face_cleanser
+            AppIconId.Smiley
         normalized == "body lotion" || normalized.contains("lotion") || normalized.contains("cream") || normalized.contains("moisturizer") || normalized.contains("sunscreen") ->
-            R.drawable.ic_tag_body_lotion
+            AppIconId.Drop
         normalized == "hand soap" || normalized.contains("hand") ->
-            R.drawable.ic_tag_hand_soap
+            AppIconId.HandSoap
         normalized == "dish soap" || normalized.contains("dish") || normalized.contains("detergent") ->
-            R.drawable.ic_tag_dish_soap
-        else -> R.drawable.ic_tag_custom
+            AppIconId.ForkKnife
+        else -> AppIconId.Tag
     }
+    return appIconVector(iconId)
 }
 
 
@@ -1455,10 +1511,11 @@ private fun EmptyProductsCard(
     cardColor: Color,
     isSyncing: Boolean = false,
     isSignedIn: Boolean = false,
-    onRestoreFromGmail: () -> Unit = {}
+    onRestoreFromGmail: () -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("empty_state_card"),
         shape = RoundedCornerShape(24.dp),
@@ -1495,7 +1552,7 @@ private fun EmptyProductsCard(
             PopOutButton(
                 onClick = onRestoreFromGmail,
                 enabled = !isSyncing,
-                shape = RoundedCornerShape(50),
+                shape = com.example.ui.theme.AppButtonSquircle,
                 containerColor = popOutLightContainerColor(),
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 border = popOutLightBorderStroke(),
@@ -1518,10 +1575,11 @@ private fun EmptyProductsCard(
 @Composable
 private fun EmptyFilterCard(
     cardColor: Color,
-    onResetFilter: () -> Unit
+    onResetFilter: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         color = cardColor
     ) {
@@ -1546,7 +1604,7 @@ private fun EmptyFilterCard(
             )
             PopOutButton(
                 onClick = onResetFilter,
-                shape = RoundedCornerShape(50),
+                shape = com.example.ui.theme.AppButtonSquircle,
                 containerColor = popOutLightContainerColor(),
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 border = popOutLightBorderStroke(),
@@ -1830,7 +1888,7 @@ private fun AddProductDialog(
                         }
                         isDatePickerOpen = false
                     },
-                    shape = RoundedCornerShape(50),
+                    shape = com.example.ui.theme.AppButtonSquircle,
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.testTag("confirm_start_date_button")
@@ -1844,7 +1902,7 @@ private fun AddProductDialog(
             dismissButton = {
                 TextButton(
                     onClick = { isDatePickerOpen = false },
-                    shape = RoundedCornerShape(50)
+                    shape = com.example.ui.theme.AppButtonSquircle
                 ) {
                     Text(
                         text = stringResource(R.string.btn_cancel),
@@ -1904,18 +1962,24 @@ private fun AddProductDialog(
                         .padding(top = 8.dp, bottom = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
+                    val closeSheetInteractionSource = remember { MutableInteractionSource() }
                     IconButton(
                         onClick = onDismiss,
+                        interactionSource = closeSheetInteractionSource,
                         modifier = Modifier
                             .size(48.dp)
                             .minimumInteractiveComponentSize()
+                            .reboundPress(
+                                interactionSource = closeSheetInteractionSource,
+                                pressedScale = 0.85f
+                            )
                             .testTag("cancel_add_product_button")
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_ms_rounded_keyboard_arrow_down),
+                            imageVector = appIconVector(AppIconId.CaretDown),
                             contentDescription = stringResource(R.string.btn_cancel),
                             tint = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.requiredSize(38.dp)
+                            modifier = Modifier.requiredSize(34.dp)
                         )
                     }
                 }
@@ -1959,7 +2023,7 @@ private fun AddProductDialog(
                     // Card 1: Product Name Input
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(0.dp),
                         color = cardSurfaceColor
                     ) {
                         Column(
@@ -2021,7 +2085,7 @@ private fun AddProductDialog(
                     // Card 2: Start Date Selector (Today or Previous Date)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(0.dp),
                         color = cardSurfaceColor
                     ) {
                         Column(
@@ -2035,7 +2099,7 @@ private fun AddProductDialog(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.ic_ms_rounded_calendar_today),
+                                    imageVector = appIconVector(AppIconId.CalendarBlank),
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
@@ -2056,7 +2120,7 @@ private fun AddProductDialog(
 
                                 PopOutButton(
                                     onClick = { selectedStartDateMillis = null },
-                                    shape = RoundedCornerShape(50),
+                                    shape = com.example.ui.theme.AppButtonSquircle,
                                     containerColor = if (isTodaySelected) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
@@ -2083,7 +2147,7 @@ private fun AddProductDialog(
 
                                 PopOutButton(
                                     onClick = { isDatePickerOpen = true },
-                                    shape = RoundedCornerShape(50),
+                                    shape = com.example.ui.theme.AppButtonSquircle,
                                     containerColor = if (!isTodaySelected) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
@@ -2103,7 +2167,7 @@ private fun AddProductDialog(
                                     modifier = Modifier.testTag("start_date_picker_button")
                                 ) {
                                     Icon(
-                                        painter = painterResource(id = R.drawable.ic_ms_rounded_calendar_today),
+                                        imageVector = appIconVector(AppIconId.CalendarBlank),
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -2120,7 +2184,7 @@ private fun AddProductDialog(
                     // Card 3: Optional Product Photo Picker
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(0.dp),
                         color = cardSurfaceColor
                     ) {
                         Column(
@@ -2162,7 +2226,7 @@ private fun AddProductDialog(
                                         val currentTag = selectedTag
                                         if (!currentTag.isNullOrBlank()) {
                                             Surface(
-                                                shape = CircleShape,
+                                                shape = com.example.ui.theme.SquircleShape(11.dp),
                                                 color = MaterialTheme.colorScheme.primary,
                                                 border = BorderStroke(1.5.dp, cardSurfaceColor),
                                                 modifier = Modifier
@@ -2175,7 +2239,7 @@ private fun AddProductDialog(
                                                     modifier = Modifier.fillMaxSize()
                                                 ) {
                                                     Icon(
-                                                        painter = painterResource(id = resolveTagIconRes(currentTag)),
+                                                        imageVector = resolveTagIcon(currentTag),
                                                         contentDescription = currentTag,
                                                         tint = MaterialTheme.colorScheme.onPrimary,
                                                         modifier = Modifier.size(13.dp)
@@ -2195,7 +2259,7 @@ private fun AddProductDialog(
                                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                                 )
                                             },
-                                            shape = RoundedCornerShape(50),
+                                            shape = com.example.ui.theme.AppButtonSquircle,
                                             containerColor = popOutLightContainerColor(),
                                             contentColor = MaterialTheme.colorScheme.onSurface,
                                             border = popOutLightBorderStroke(),
@@ -2210,7 +2274,7 @@ private fun AddProductDialog(
 
                                         TextButton(
                                             onClick = { selectedImagePath = null },
-                                            shape = RoundedCornerShape(50),
+                                            shape = com.example.ui.theme.AppButtonSquircle,
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
                                                 .testTag("remove_product_photo_button")
@@ -2230,7 +2294,7 @@ private fun AddProductDialog(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                         )
                                     },
-                                    shape = RoundedCornerShape(50),
+                                    shape = com.example.ui.theme.AppButtonSquircle,
                                     containerColor = popOutLightContainerColor(),
                                     contentColor = MaterialTheme.colorScheme.onSurface,
                                     border = popOutLightBorderStroke(),
@@ -2238,7 +2302,7 @@ private fun AddProductDialog(
                                     modifier = Modifier.testTag("pick_product_photo_button")
                                 ) {
                                     Icon(
-                                        painter = painterResource(id = R.drawable.ic_ms_rounded_add),
+                                        imageVector = appIconVector(AppIconId.Plus),
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -2255,7 +2319,7 @@ private fun AddProductDialog(
                     // Card 4: Quick-Pick Category Tags + Custom Tag
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(0.dp),
                         color = cardSurfaceColor
                     ) {
                         Column(
@@ -2280,7 +2344,7 @@ private fun AddProductDialog(
                                         onClick = {
                                             selectedTag = if (isSelected) null else tag
                                         },
-                                        shape = RoundedCornerShape(50),
+                                        shape = com.example.ui.theme.AppButtonSquircle,
                                         containerColor = if (isSelected) {
                                             MaterialTheme.colorScheme.primary
                                         } else {
@@ -2302,7 +2366,7 @@ private fun AddProductDialog(
                                         modifier = Modifier.testTag("tag_chip_${tag.lowercase().replace(" ", "_")}")
                                     ) {
                                         Icon(
-                                            painter = painterResource(id = resolveTagIconRes(tag)),
+                                            imageVector = resolveTagIcon(tag),
                                             contentDescription = null,
                                             modifier = Modifier.size(15.dp)
                                         )
@@ -2362,7 +2426,7 @@ private fun AddProductDialog(
                                                 isCreatingCustomTag = false
                                                 customTagInput = ""
                                             },
-                                            shape = RoundedCornerShape(50),
+                                            shape = com.example.ui.theme.AppButtonSquircle,
                                             modifier = Modifier.minimumInteractiveComponentSize()
                                         ) {
                                             Text(
@@ -2374,7 +2438,7 @@ private fun AddProductDialog(
                                         PopOutButton(
                                             onClick = submitCustomTag,
                                             enabled = customTagInput.trim().isNotEmpty(),
-                                            shape = RoundedCornerShape(50),
+                                            shape = com.example.ui.theme.AppButtonSquircle,
                                             containerColor = MaterialTheme.colorScheme.primary,
                                             contentColor = MaterialTheme.colorScheme.onPrimary,
                                             modifier = Modifier.testTag("confirm_custom_tag_button")
@@ -2389,7 +2453,7 @@ private fun AddProductDialog(
                             } else {
                                 PopOutButton(
                                     onClick = { isCreatingCustomTag = true },
-                                    shape = RoundedCornerShape(50),
+                                    shape = com.example.ui.theme.AppButtonSquircle,
                                     containerColor = popOutLightContainerColor(),
                                     contentColor = MaterialTheme.colorScheme.onSurface,
                                     border = popOutLightBorderStroke(),
@@ -2414,7 +2478,7 @@ private fun AddProductDialog(
                 // Bottom Sticky Action Bar inside the Second Page
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                    shape = RoundedCornerShape(0.dp),
                     color = cardSurfaceColor
                 ) {
                     Column(
@@ -2424,7 +2488,7 @@ private fun AddProductDialog(
                     ) {
                         PopOutButton(
                             onClick = submitProduct,
-                            shape = RoundedCornerShape(50),
+                            shape = com.example.ui.theme.AppButtonSquircle,
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
@@ -2446,7 +2510,7 @@ private fun AddProductDialog(
     }
 }
 
-private fun savePickedImageToInternalStorage(context: Context, uri: Uri): String? {
+internal fun savePickedImageToInternalStorage(context: Context, uri: Uri): String? {
     return runCatching {
         val originalBitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
             BitmapFactory.decodeStream(stream)

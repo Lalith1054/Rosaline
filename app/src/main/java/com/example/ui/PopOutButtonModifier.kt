@@ -3,6 +3,7 @@ package com.example.ui
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,6 +20,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -49,32 +51,20 @@ val LocalFlatButtonsEnabled = compositionLocalOf { false }
  */
 @Composable
 fun popOutLightContainerColor(): Color {
-    if (LocalFlatButtonsEnabled.current) {
-        return MaterialTheme.colorScheme.primaryContainer
-    }
-    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.35f
-    return if (isDarkTheme) {
-        MaterialTheme.colorScheme.surfaceVariant
-    } else {
-        Color.White
-    }
+    return MaterialTheme.colorScheme.surfaceVariant.copy(
+        alpha = if (MaterialTheme.colorScheme.background.luminance() < 0.35f) 0.9f else 0.72f
+    )
 }
 
 /**
- * Subtle hairline outline for white pop-out buttons so edges remain crisp on white cards.
- * Returns null in Flat Buttons mode so flat tonal buttons stay clean and borderless like before.
+ * Subtle hairline outline for Framework7 secondary controls.
  */
 @Composable
 fun popOutLightBorderStroke(): BorderStroke? {
     if (LocalFlatButtonsEnabled.current) {
         return null
     }
-    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.35f
-    return if (isDarkTheme) {
-        BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-    } else {
-        BorderStroke(0.5.dp, Color.Black.copy(alpha = 0.08f))
-    }
+    return BorderStroke(0.55.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
 }
 
 /**
@@ -151,28 +141,20 @@ fun Modifier.popOutButtonShadow(
     shape: Shape,
     isDarkFill: Boolean
 ): Modifier = if (isDarkFill) {
-    this
-        .popOutInnerShadow(
-            shape = shape,
-            color = Color.White.copy(alpha = 0.20f),
-            blur = 4.dp,
-            offsetX = 0.dp,
-            offsetY = 2.dp
-        )
-        .popOutInnerShadow(
-            shape = shape,
-            color = Color.Black.copy(alpha = 0.45f),
-            blur = 4.dp,
-            offsetX = 0.dp,
-            offsetY = (-2).dp
-        )
+    this.popOutInnerShadow(
+        shape = shape,
+        color = Color.White.copy(alpha = 0.14f),
+        blur = 2.5.dp,
+        offsetX = 0.dp,
+        offsetY = 1.dp
+    )
 } else {
     this.popOutInnerShadow(
         shape = shape,
-        color = Color.Black.copy(alpha = 0.25f),
-        blur = 4.dp,
+        color = Color.Black.copy(alpha = 0.08f),
+        blur = 2.5.dp,
         offsetX = 0.dp,
-        offsetY = (-2).dp
+        offsetY = (-1).dp
     )
 }
 
@@ -181,7 +163,7 @@ fun PopOutButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    shape: Shape = RoundedCornerShape(50),
+    shape: Shape = com.example.ui.theme.AppButtonSquircle,
     containerColor: Color = MaterialTheme.colorScheme.primary,
     contentColor: Color = MaterialTheme.colorScheme.onPrimary,
     border: BorderStroke? = null,
@@ -194,14 +176,15 @@ fun PopOutButton(
     val effectiveContainerColor = if (enabled) {
         containerColor
     } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
     }
     val effectiveContentColor = if (enabled) {
         contentColor
     } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.36f)
     }
     val isDarkFill = effectiveContainerColor.luminance() < 0.35f
+    val interactionSource = remember { MutableInteractionSource() }
 
     Surface(
         onClick = onClick,
@@ -210,7 +193,14 @@ fun PopOutButton(
         color = effectiveContainerColor,
         contentColor = effectiveContentColor,
         border = border,
-        modifier = modifier.minimumInteractiveComponentSize()
+        interactionSource = interactionSource,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .reboundPress(
+                interactionSource = interactionSource,
+                pressedScale = 0.95f,
+                enabled = enabled
+            )
     ) {
         Box(
             modifier = Modifier
@@ -241,32 +231,40 @@ fun PopOutCircleIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    size: Dp = 40.dp,
+    size: Dp = 36.dp,
     containerColor: Color = popOutLightContainerColor(),
-    contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    contentColor: Color = MaterialTheme.colorScheme.primary,
     border: BorderStroke? = popOutLightBorderStroke(),
     content: @Composable () -> Unit
 ) {
     val isFlat = LocalFlatButtonsEnabled.current
-    val resolvedContainerColor = if (isFlat) Color.Transparent else containerColor
+    val resolvedContainerColor = if (isFlat) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f) else containerColor
     val resolvedBorder = if (isFlat) null else border
     val isDarkFill = resolvedContainerColor.luminance() < 0.35f
+    val interactionSource = remember { MutableInteractionSource() }
 
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = CircleShape,
+        shape = com.example.ui.theme.AppIconSquircle,
         color = resolvedContainerColor,
         contentColor = contentColor,
         border = resolvedBorder,
-        modifier = modifier.minimumInteractiveComponentSize()
+        interactionSource = interactionSource,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .reboundPress(
+                interactionSource = interactionSource,
+                pressedScale = 0.88f,
+                enabled = enabled
+            )
     ) {
         Box(
             modifier = Modifier
                 .size(size)
                 .then(
                     if (enabled && !isFlat) {
-                        Modifier.popOutButtonShadow(shape = CircleShape, isDarkFill = isDarkFill)
+                        Modifier.popOutButtonShadow(shape = com.example.ui.theme.AppIconSquircle, isDarkFill = isDarkFill)
                     } else {
                         Modifier
                     }

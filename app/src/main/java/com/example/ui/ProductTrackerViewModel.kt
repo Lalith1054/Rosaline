@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppIconManager
 import com.example.data.AppIconOption
+import com.example.data.AppIconStyle
 import com.example.data.AppThemeOption
 import com.example.data.CloudBackupRepository
 import com.example.data.GoogleAuthHelper
@@ -53,7 +54,6 @@ data class ProductTrackerUiState(
     val isAddDialogOpen: Boolean = false,
     val editingProduct: ProductEntry? = null,
     val isSettingsOpen: Boolean = false,
-    val isGridView: Boolean = false,
     val flatButtonsEnabled: Boolean = false,
     val userSettings: UserSettings = UserSettings(),
     val cloudSync: CloudSyncUiState = CloudSyncUiState()
@@ -70,7 +70,6 @@ class ProductTrackerViewModel(
     private val isAddDialogOpenFlow = MutableStateFlow(false)
     private val editingProductFlow = MutableStateFlow<ProductEntry?>(null)
     private val isSettingsOpenFlow = MutableStateFlow(false)
-    private val isGridViewFlow = MutableStateFlow(settingsPreferences?.getHomeGridViewEnabled() ?: false)
     private val flatButtonsEnabledFlow = MutableStateFlow(settingsPreferences?.getFlatButtonsEnabled() ?: false)
     private val fallbackSettingsFlow = MutableStateFlow(UserSettings())
     private val cloudSyncFlow = MutableStateFlow(
@@ -126,17 +125,14 @@ class ProductTrackerViewModel(
         combine(
             isAddDialogOpenFlow,
             editingProductFlow,
-            combine(isGridViewFlow, flatButtonsEnabledFlow) { gridView, flatButtons ->
-                Pair(gridView, flatButtons)
-            }
-        ) { isAddOpen, editing, (gridView, flatButtons) ->
-            Triple(isAddOpen, editing, Pair(gridView, flatButtons))
+            flatButtonsEnabledFlow
+        ) { isAddOpen, editing, flatButtons ->
+            Triple(isAddOpen, editing, flatButtons)
         },
         combine(isSettingsOpenFlow, activeSettingsFlow, cloudSyncFlow) { isSettings, settings, cloud ->
             Triple(isSettings, settings, cloud)
         }
-    ) { products, filter, now, (isDialogOpen, editing, visualPrefs), (isSettings, settings, cloud) ->
-        val (gridView, flatButtons) = visualPrefs
+    ) { products, filter, now, (isDialogOpen, editing, flatButtons), (isSettings, settings, cloud) ->
         val filtered = when (filter) {
             ProductFilter.ALL -> products
             ProductFilter.ACTIVE -> products.filter { it.isActive }
@@ -164,7 +160,6 @@ class ProductTrackerViewModel(
             isAddDialogOpen = isDialogOpen,
             editingProduct = editing,
             isSettingsOpen = isSettings,
-            isGridView = gridView,
             flatButtonsEnabled = flatButtons,
             userSettings = settings,
             cloudSync = cloud
@@ -205,12 +200,6 @@ class ProductTrackerViewModel(
 
     fun closeSettings() {
         isSettingsOpenFlow.value = false
-    }
-
-    fun toggleGridView() {
-        val next = !isGridViewFlow.value
-        isGridViewFlow.value = next
-        settingsPreferences?.setHomeGridViewEnabled(next)
     }
 
     fun setFlatButtonsEnabled(enabled: Boolean) {
@@ -562,6 +551,15 @@ class ProductTrackerViewModel(
             fallbackSettingsFlow.value = fallbackSettingsFlow.value.copy(selectedAppIcon = icon)
         }
         AppIconManager.applyAppIcon(context, icon)
+        backgroundSyncSettings()
+    }
+
+    fun setSelectedIconStyle(style: AppIconStyle) {
+        if (settingsPreferences != null) {
+            settingsPreferences.setSelectedIconStyle(style)
+        } else {
+            fallbackSettingsFlow.value = fallbackSettingsFlow.value.copy(selectedIconStyle = style)
+        }
         backgroundSyncSettings()
     }
 

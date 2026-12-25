@@ -107,6 +107,7 @@ class CloudBackupRepository(context: Context) {
                 val defaultRepo = com.example.BuildConfig.GITHUB_REPOSITORY.ifBlank { "lalith0918/Rosaline" }
                 val rawFontScale = (settingsDoc.getDouble("fontScale")?.toFloat() ?: 1.0f).coerceIn(0.85f, 1.25f)
                 val rawAppIcon = AppIconOption.fromName(settingsDoc.getString("selectedAppIcon"))
+                val rawIconStyle = AppIconStyle.fromName(settingsDoc.getString("selectedIconStyle"))
                 UserSettings(
                     countStartDayAsDayOne = settingsDoc.getBoolean("countStartDayAsDayOne") ?: false,
                     selectedTheme = AppThemeOption.fromName(settingsDoc.getString("selectedTheme")),
@@ -114,7 +115,8 @@ class CloudBackupRepository(context: Context) {
                     githubRepo = settingsDoc.getString("githubRepo")?.trim()?.ifBlank { defaultRepo } ?: defaultRepo,
                     customTags = rawTags,
                     fontScale = rawFontScale,
-                    selectedAppIcon = rawAppIcon
+                    selectedAppIcon = rawAppIcon,
+                    selectedIconStyle = rawIconStyle
                 )
             } else {
                 null
@@ -359,6 +361,7 @@ class CloudBackupRepository(context: Context) {
             "customTags" to sanitizedTags,
             "fontScale" to clampedFontScale,
             "selectedAppIcon" to settings.selectedAppIcon.name,
+            "selectedIconStyle" to settings.selectedIconStyle.name,
             "email" to sanitizedEmail,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
@@ -384,6 +387,7 @@ class CloudBackupRepository(context: Context) {
             "customTags" to sanitizedTags,
             "fontScale" to clampedFontScale,
             "selectedAppIcon" to settings.selectedAppIcon.name,
+            "selectedIconStyle" to settings.selectedIconStyle.name,
             "email" to sanitizedEmail,
             "updatedAt" to FieldValue.serverTimestamp()
         )

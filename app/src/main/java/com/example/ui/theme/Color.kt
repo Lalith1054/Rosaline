@@ -46,3 +46,12 @@ val MonoDarkPrimary = Color(0xFFFFFFFF)
 val MonoDarkOnPrimary = Color(0xFF111214)
 val MonoDarkTextPrimary = Color(0xFFF5F6F8)
 val MonoDarkTextSecondary = Color(0xFF9EA3AE)
+
+// 5. Home Layout Signature Accents (Sheet-Over-Black-Tray)
+val RosalineVermilion = Color(0xFFFF3B00)
+val SoftCardGreyLight = Color(0xFFDCDCDC)
+val SoftCardChocolate = Color(0xFFE0CFC0)
+val SoftCardOmelette = Color(0xFFEDE0B4)
+val SoftSheetDark = Color(0xFF181A1E)
+val SoftCardGreyDark = Color(0xFF282B31)
+

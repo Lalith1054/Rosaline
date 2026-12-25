@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.lastdrop.xkqpmz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 8
-    versionName = "1.6.0"
+    versionCode = 9
+    versionName = "1.7.0"
 
     val githubRepo = (System.getenv("GITHUB_REPOSITORY") ?: "").replace("\"", "")
     val githubRunNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "").replace("\"", "")
@@ -96,8 +96,9 @@ dependencies {
   // implementation(libs.androidx.camera.core)
   // implementation(libs.androidx.camera.lifecycle)
   // implementation(libs.androidx.camera.view)
-  implementation(libs.androidx.compose.material.icons.core)
-  implementation(libs.androidx.compose.material.icons.extended)
+  // implementation(libs.androidx.compose.material.icons.core)
+  // implementation(libs.androidx.compose.material.icons.extended)
+  implementation(libs.phosphor.icon)
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.graphics)

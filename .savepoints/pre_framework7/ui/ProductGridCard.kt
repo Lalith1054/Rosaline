@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,7 +89,7 @@ internal fun ProductGridItemCard(
         modifier = modifier
             .fillMaxHeight()
             .testTag("product_grid_card_${product.id}"),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(0.dp),
         color = cardColor
     ) {
         Column(
@@ -136,7 +135,7 @@ internal fun ProductGridItemCard(
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 Icon(
-                                    painter = painterResource(id = resolveTagIconRes(product.tag)),
+                                    imageVector = resolveTagIcon(product.tag),
                                     contentDescription = product.tag,
                                     tint = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(14.dp)
@@ -212,20 +211,20 @@ internal fun ProductGridItemCard(
                 ) {
                     if (!product.tag.isNullOrBlank()) {
                         Icon(
-                            painter = painterResource(id = resolveTagIconRes(product.tag)),
+                            imageVector = resolveTagIcon(product.tag),
                             contentDescription = product.tag,
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(36.dp)
                                 .testTag("product_tag_icon_${product.id}")
                         )
                     } else {
                         Icon(
-                            painter = painterResource(
-                                id = if (product.isActive) {
-                                    R.drawable.ic_ms_rounded_hourglass_top
+                            imageVector = appIconVector(
+                                if (product.isActive) {
+                                    AppIconId.HourglassHigh
                                 } else {
-                                    R.drawable.ic_ms_rounded_check_circle
+                                    AppIconId.CheckCircle
                                 }
                             ),
                             contentDescription = null,
@@ -319,7 +318,7 @@ internal fun ProductGridItemCard(
                             .testTag("edit_product_button_${product.id}")
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_ms_rounded_edit),
+                            imageVector = appIconVector(AppIconId.PencilSimple),
                             contentDescription = "Edit product",
                             modifier = Modifier.size(16.dp)
                         )
@@ -339,7 +338,7 @@ internal fun ProductGridItemCard(
                             .testTag("delete_product_button_${product.id}")
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_ms_rounded_delete),
+                            imageVector = appIconVector(AppIconId.Trash),
                             contentDescription = stringResource(R.string.btn_delete_product),
                             modifier = Modifier.size(16.dp)
                         )
@@ -360,7 +359,7 @@ internal fun ProductGridItemCard(
                             .testTag("stop_timer_button_${product.id}")
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_ms_rounded_stop),
+                            imageVector = appIconVector(AppIconId.Stop),
                             contentDescription = null,
                             modifier = Modifier.size(15.dp)
                         )
@@ -387,7 +386,7 @@ internal fun ProductGridItemCard(
                             .testTag("restart_product_button_${product.id}")
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_ms_rounded_refresh),
+                            imageVector = appIconVector(AppIconId.ArrowsClockwise),
                             contentDescription = null,
                             modifier = Modifier.size(15.dp)
                         )

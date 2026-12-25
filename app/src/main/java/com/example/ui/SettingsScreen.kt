@@ -32,15 +32,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FormatSize
-import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -91,6 +82,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -108,6 +100,7 @@ import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppIconOption
+import com.example.data.AppIconStyle
 import com.example.data.AppThemeOption
 import com.example.data.ProductEntry
 import com.example.data.ReleaseUpdateInfo
@@ -140,6 +133,7 @@ fun SettingsScreen(
     onToggleCountDayOne: (Boolean) -> Unit,
     onFontScaleChange: (Float) -> Unit = {},
     onSelectAppIcon: (AppIconOption) -> Unit = {},
+    onSelectIconStyle: (AppIconStyle) -> Unit = {},
     onClearFinished: () -> Unit,
     onResetAllData: () -> Unit,
     onUpdateGithubRepo: (String) -> Unit = {},
@@ -330,11 +324,11 @@ fun SettingsScreen(
                     item(key = "section_dark_mode") {
                         EdgeToEdgeSettingsCard(cardColor = cardSurfaceColor) {
                             SettingsCardHeader(
-                                iconRes = R.drawable.ic_ms_rounded_dark_mode,
+                                icon = appIconVector(AppIconId.Moon),
                                 title = "Appearance"
                             )
                             SettingsToggleRow(
-                                iconRes = null,
+                                icon = null,
                                 title = "Dark Mode",
                                 subtitle = "Switch to a sleek dark surface palette",
                                 checked = settings.darkModeEnabled,
@@ -347,7 +341,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
                             )
                             SettingsToggleRow(
-                                iconRes = null,
+                                icon = null,
                                 title = "Flat Buttons",
                                 subtitle = "Use classic flat buttons instead of pop-out shadows",
                                 checked = flatButtonsEnabled,
@@ -361,7 +355,7 @@ fun SettingsScreen(
                     item(key = "section_themes") {
                         EdgeToEdgeSettingsCard(cardColor = cardSurfaceColor) {
                             SettingsCardHeader(
-                                iconRes = R.drawable.ic_ms_rounded_palette,
+                                icon = appIconVector(AppIconId.Palette),
                                 title = "Background Atmosphere"
                             )
                             ThemeSelectorRow(
@@ -372,7 +366,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Card 3: App Icons
+                    // Card 3: App Icons & In-App Icon Style
                     item(key = "section_app_icons") {
                         EdgeToEdgeSettingsCard(cardColor = cardSurfaceColor) {
                             AppIconSelectorSection(
@@ -388,7 +382,9 @@ fun SettingsScreen(
                                             )
                                         }
                                     }
-                                }
+                                },
+                                selectedIconStyle = settings.selectedIconStyle,
+                                onSelectIconStyle = onSelectIconStyle
                             )
                         }
                     }
@@ -397,7 +393,7 @@ fun SettingsScreen(
                     item(key = "pref_day_one") {
                         EdgeToEdgeSettingsCard(cardColor = cardSurfaceColor) {
                             SettingsCardHeader(
-                                iconRes = R.drawable.ic_ms_rounded_calendar_today,
+                                icon = appIconVector(AppIconId.CalendarBlank),
                                 title = "Display"
                             )
                             FontSizeSliderSection(
@@ -410,7 +406,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
                             )
                             SettingsToggleRow(
-                                iconRes = null,
+                                icon = null,
                                 title = "Count start day as Day 1",
                                 subtitle = "New products start at 1 day used instead of 0 days on the first day",
                                 checked = settings.countStartDayAsDayOne,
@@ -424,11 +420,11 @@ fun SettingsScreen(
                     item(key = "section_data") {
                         EdgeToEdgeSettingsCard(cardColor = cardSurfaceColor) {
                             SettingsCardHeader(
-                                iconRes = R.drawable.ic_ms_rounded_ios_share,
+                                icon = appIconVector(AppIconId.Export),
                                 title = "Data & History"
                             )
                             SettingsActionRow(
-                                iconRes = R.drawable.ic_ms_rounded_ios_share,
+                                icon = appIconVector(AppIconId.Export),
                                 title = "Export product log",
                                 subtitle = if (allProducts.isEmpty()) {
                                     "No tracked products to export yet"
@@ -459,7 +455,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
                             )
                             SettingsActionRow(
-                                iconRes = R.drawable.ic_ms_rounded_delete_sweep,
+                                icon = appIconVector(AppIconId.Broom),
                                 title = "Clear finished products",
                                 subtitle = if (finishedCount == 0) {
                                     "No finished items in your list"
@@ -477,7 +473,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
                             )
                             SettingsActionRow(
-                                iconRes = R.drawable.ic_ms_rounded_delete,
+                                icon = appIconVector(AppIconId.Trash),
                                 title = "Reset all product data",
                                 subtitle = if (allProducts.isEmpty()) {
                                     "Database is currently empty"
@@ -497,11 +493,11 @@ fun SettingsScreen(
                     item(key = "section_about") {
                         EdgeToEdgeSettingsCard(cardColor = cardSurfaceColor) {
                             SettingsCardHeader(
-                                iconRes = R.drawable.ic_ms_rounded_info,
+                                icon = appIconVector(AppIconId.Info),
                                 title = "About"
                             )
                             SettingsActionRow(
-                                iconRes = R.drawable.ic_ms_rounded_refresh,
+                                icon = appIconVector(AppIconId.ArrowsClockwise),
                                 title = "Check for updates",
                                 subtitle = if (isCheckingUpdates) {
                                     "Checking github.com/${settings.githubRepo}/releases for new builds…"
@@ -525,7 +521,7 @@ fun SettingsScreen(
                                         repoConfigError = null
                                         showConfigureRepoDialog = true
                                     },
-                                    shape = RoundedCornerShape(50),
+                                    shape = com.example.ui.theme.AppButtonSquircle,
                                     containerColor = popOutLightContainerColor(),
                                     contentColor = MaterialTheme.colorScheme.onSurface,
                                     border = popOutLightBorderStroke(),
@@ -548,7 +544,7 @@ fun SettingsScreen(
                                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                                         }
                                     },
-                                    shape = RoundedCornerShape(50),
+                                    shape = com.example.ui.theme.AppButtonSquircle,
                                     containerColor = popOutLightContainerColor(),
                                     contentColor = MaterialTheme.colorScheme.onSurface,
                                     border = popOutLightBorderStroke(),
@@ -574,7 +570,7 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.ic_ms_rounded_info),
+                                    imageVector = appIconVector(AppIconId.Info),
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(22.dp)
@@ -606,6 +602,10 @@ fun SettingsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .reboundPress(
+                                    interactionSource = footerInteractionSource,
+                                    pressedScale = 0.96f
+                                )
                                 .clickable(
                                     interactionSource = footerInteractionSource,
                                     indication = null,
@@ -707,9 +707,11 @@ fun SettingsScreen(
                             .height(lerp(110.dp, 46.dp, collapseFraction))
                     ) {
                         if (backButtonAlpha > 0f) {
+                            val backInteractionSource = remember { MutableInteractionSource() }
                             IconButton(
                                 onClick = onBackClick,
                                 enabled = collapseFraction < 0.6f,
+                                interactionSource = backInteractionSource,
                                 modifier = Modifier
                                     .size(48.dp)
                                     .align(Alignment.TopStart)
@@ -718,24 +720,33 @@ fun SettingsScreen(
                                         y = lerp((-6).dp, (-48).dp, collapseFraction)
                                     )
                                     .alpha(backButtonAlpha)
+                                    .reboundPress(
+                                        interactionSource = backInteractionSource,
+                                        pressedScale = 0.85f,
+                                        enabled = collapseFraction < 0.6f
+                                    )
                                     .testTag("settings_back_button")
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.ic_ms_rounded_arrow_back),
+                                    imageVector = appIconVector(
+                                        id = AppIconId.CaretLeft,
+                                        style = com.example.data.AppIconStyle.BOLD
+                                    ),
                                     contentDescription = "Back",
                                     tint = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.requiredSize(38.dp)
+                                    modifier = Modifier.requiredSize(34.dp)
                                 )
                             }
                         }
 
                         Text(
-                            text = "Settings.",
+                            text = "Settings",
                             style = MaterialTheme.typography.headlineLarge.copy(
-                                fontSize = lerp(40.sp, 26.sp, collapseFraction),
-                                lineHeight = lerp(44.sp, 30.sp, collapseFraction)
+                                fontSize = lerp(34.sp, 24.sp, collapseFraction),
+                                lineHeight = lerp(38.sp, 28.sp, collapseFraction),
+                                letterSpacing = (-0.8).sp
                             ),
-                            fontWeight = FontWeight.Black,
+                            fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             modifier = Modifier
@@ -866,7 +877,7 @@ fun SettingsScreen(
 private fun EdgeToEdgeSettingsCard(
     cardColor: Color,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(0.dp),
     contentPadding: PaddingValues = PaddingValues(horizontal = 22.dp, vertical = 22.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -887,7 +898,7 @@ private fun EdgeToEdgeSettingsCard(
 
 @Composable
 private fun SettingsCardHeader(
-    iconRes: Int,
+    icon: ImageVector,
     title: String
 ) {
     Row(
@@ -895,7 +906,7 @@ private fun SettingsCardHeader(
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Icon(
-            painter = painterResource(id = iconRes),
+            imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp)
@@ -920,7 +931,9 @@ private fun GmailBackupSyncCardContent(
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Icon(
-            imageVector = if (cloudSync.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.CloudSync,
+            imageVector = appIconVector(
+                if (cloudSync.isSignedIn) AppIconId.CloudCheck else AppIconId.CloudArrowUp
+            ),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp)
@@ -954,7 +967,7 @@ private fun GmailBackupSyncCardContent(
             PopOutButton(
                 onClick = onSyncClick,
                 enabled = !cloudSync.isSyncing,
-                shape = RoundedCornerShape(50),
+                shape = com.example.ui.theme.AppButtonSquircle,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
@@ -975,7 +988,7 @@ private fun GmailBackupSyncCardContent(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Rounded.Mail,
+                        imageVector = appIconVector(AppIconId.EnvelopeSimple),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1020,7 +1033,7 @@ private fun GmailBackupSyncCardContent(
                 PopOutButton(
                     onClick = onSyncClick,
                     enabled = !cloudSync.isSyncing,
-                    shape = RoundedCornerShape(50),
+                    shape = com.example.ui.theme.AppButtonSquircle,
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
@@ -1041,7 +1054,7 @@ private fun GmailBackupSyncCardContent(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Rounded.CloudSync,
+                            imageVector = appIconVector(AppIconId.CloudArrowUp),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1056,7 +1069,7 @@ private fun GmailBackupSyncCardContent(
                 PopOutButton(
                     onClick = onRestoreClick,
                     enabled = !cloudSync.isSyncing,
-                    shape = RoundedCornerShape(50),
+                    shape = com.example.ui.theme.AppButtonSquircle,
                     containerColor = popOutLightContainerColor(),
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     border = popOutLightBorderStroke(),
@@ -1066,7 +1079,7 @@ private fun GmailBackupSyncCardContent(
                         .testTag("restore_backup_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CloudDownload,
+                        imageVector = appIconVector(AppIconId.CloudArrowDown),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1081,7 +1094,7 @@ private fun GmailBackupSyncCardContent(
             PopOutButton(
                 onClick = onDisconnectClick,
                 enabled = !cloudSync.isSyncing,
-                shape = RoundedCornerShape(50),
+                shape = com.example.ui.theme.AppButtonSquircle,
                 containerColor = popOutLightContainerColor(),
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 border = popOutLightBorderStroke(),
@@ -1106,17 +1119,20 @@ private fun GmailBackupSyncCardContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppIconSelectorSection(
     selectedIcon: AppIconOption,
-    onSelectIcon: (AppIconOption) -> Unit
+    onSelectIcon: (AppIconOption) -> Unit,
+    selectedIconStyle: AppIconStyle,
+    onSelectIconStyle: (AppIconStyle) -> Unit
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Icon(
-            imageVector = Icons.Rounded.Apps,
+            imageVector = appIconVector(AppIconId.AppWindow),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp)
@@ -1173,6 +1189,7 @@ private fun AppIconSelectorSection(
                     popOutLightContainerColor()
                 }
 
+                val tileInteractionSource = remember { MutableInteractionSource() }
                 Surface(
                     onClick = { onSelectIcon(option) },
                     shape = tileShape,
@@ -1184,9 +1201,14 @@ private fun AppIconSelectorSection(
                     } else {
                         popOutLightBorderStroke()
                     },
+                    interactionSource = tileInteractionSource,
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
+                        .reboundPress(
+                            interactionSource = tileInteractionSource,
+                            pressedScale = 0.94f
+                        )
                         .testTag("app_icon_option_${option.name.lowercase()}")
                 ) {
                     Column(
@@ -1245,7 +1267,7 @@ private fun AppIconSelectorSection(
                             )
                             if (isSelected) {
                                 Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
+                                    imageVector = appIconVector(AppIconId.CheckCircle),
                                     contentDescription = "Selected",
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp)
@@ -1253,6 +1275,68 @@ private fun AppIconSelectorSection(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 4.dp),
+            thickness = 0.6.dp,
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Icon Style",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "Choose Regular, Filled, Bold, Light, or Thin for in-app icons",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            AppIconStyle.entries.forEach { styleOption ->
+                val isSelected = styleOption == selectedIconStyle
+                PopOutButton(
+                    onClick = { onSelectIconStyle(styleOption) },
+                    shape = com.example.ui.theme.AppButtonSquircle,
+                    containerColor = if (isSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        popOutLightContainerColor()
+                    },
+                    contentColor = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    border = if (isSelected) {
+                        BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary)
+                    } else {
+                        popOutLightBorderStroke()
+                    },
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.testTag("icon_style_option_${styleOption.name.lowercase()}")
+                ) {
+                    Icon(
+                        imageVector = appIconVector(id = AppIconId.Sparkle, style = styleOption),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = styleOption.displayName,
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
             }
         }
@@ -1288,7 +1372,7 @@ private fun FontSizeSliderSection(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.FormatSize,
+                    imageVector = appIconVector(AppIconId.TextAa),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(22.dp)
@@ -1311,7 +1395,7 @@ private fun FontSizeSliderSection(
             if (percent != 100) {
                 PopOutButton(
                     onClick = { onFontScaleChange(1.0f) },
-                    shape = RoundedCornerShape(50),
+                    shape = com.example.ui.theme.AppButtonSquircle,
                     containerColor = popOutLightContainerColor(),
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     border = popOutLightBorderStroke(),
@@ -1420,7 +1504,7 @@ private fun ThemeSelectorRow(
 
                 PopOutButton(
                     onClick = { onSelectTheme(option) },
-                    shape = RoundedCornerShape(50),
+                    shape = com.example.ui.theme.AppButtonSquircle,
                     containerColor = if (isSelected) {
                         MaterialTheme.colorScheme.primary
                     } else {
@@ -1466,7 +1550,7 @@ private fun ThemeSelectorRow(
 
 @Composable
 private fun SettingsToggleRow(
-    iconRes: Int?,
+    icon: ImageVector?,
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -1485,9 +1569,9 @@ private fun SettingsToggleRow(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (iconRes != null) {
+            if (icon != null) {
                 Icon(
-                    painter = painterResource(id = iconRes),
+                    imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
@@ -1527,7 +1611,7 @@ private fun SettingsToggleRow(
 
 @Composable
 private fun SettingsActionRow(
-    iconRes: Int,
+    icon: ImageVector,
     title: String,
     subtitle: String,
     buttonLabel: String,
@@ -1549,7 +1633,7 @@ private fun SettingsActionRow(
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Icon(
-                painter = painterResource(id = iconRes),
+                imageVector = icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
@@ -1575,7 +1659,7 @@ private fun SettingsActionRow(
             PopOutButton(
                 onClick = onClick,
                 enabled = enabled,
-                shape = RoundedCornerShape(50),
+                shape = com.example.ui.theme.AppButtonSquircle,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
@@ -1590,7 +1674,7 @@ private fun SettingsActionRow(
             PopOutButton(
                 onClick = onClick,
                 enabled = enabled,
-                shape = RoundedCornerShape(50),
+                shape = com.example.ui.theme.AppButtonSquircle,
                 containerColor = popOutLightContainerColor(),
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 border = popOutLightBorderStroke(),
@@ -1635,7 +1719,7 @@ private fun ConfirmSettingsDialog(
         confirmButton = {
             PopOutButton(
                 onClick = onConfirm,
-                shape = RoundedCornerShape(50),
+                shape = com.example.ui.theme.AppButtonSquircle,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.testTag("confirm_settings_dialog_button")
@@ -1649,7 +1733,7 @@ private fun ConfirmSettingsDialog(
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
-                shape = RoundedCornerShape(50),
+                shape = com.example.ui.theme.AppButtonSquircle,
                 modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Text(
@@ -1749,7 +1833,7 @@ private fun UpdateResultDialog(
         confirmButton = {
             PopOutButton(
                 onClick = onDownloadUpdate,
-                shape = RoundedCornerShape(50),
+                shape = com.example.ui.theme.AppButtonSquircle,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.testTag("download_update_apk_button")
@@ -1769,7 +1853,7 @@ private fun UpdateResultDialog(
                 if (info.apkDownloadUrl != null) {
                     TextButton(
                         onClick = onOpenReleasePage,
-                        shape = RoundedCornerShape(50),
+                        shape = com.example.ui.theme.AppButtonSquircle,
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Text(
@@ -1781,7 +1865,7 @@ private fun UpdateResultDialog(
                 }
                 TextButton(
                     onClick = onDismiss,
-                    shape = RoundedCornerShape(50),
+                    shape = com.example.ui.theme.AppButtonSquircle,
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Text(
@@ -1854,7 +1938,7 @@ private fun ConfigureRepoDialog(
             PopOutButton(
                 onClick = { onSaveAndCheck(repoText) },
                 enabled = repoText.isNotBlank(),
-                shape = RoundedCornerShape(50),
+                shape = com.example.ui.theme.AppButtonSquircle,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.testTag("save_and_check_repo_button")
@@ -1868,7 +1952,7 @@ private fun ConfigureRepoDialog(
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
-                shape = RoundedCornerShape(50),
+                shape = com.example.ui.theme.AppButtonSquircle,
                 modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Text(
@@ -1891,13 +1975,13 @@ private fun DedicationEasterEggDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         icon = {
             Surface(
-                shape = CircleShape,
+                shape = com.example.ui.theme.SquircleShape(22.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.size(48.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Rounded.Favorite,
+                        imageVector = appIconVector(AppIconId.Heart),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(24.dp)
@@ -1954,7 +2038,7 @@ private fun DedicationEasterEggDialog(
         confirmButton = {
             PopOutButton(
                 onClick = onDismiss,
-                shape = RoundedCornerShape(50),
+                shape = com.example.ui.theme.AppButtonSquircle,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.testTag("close_easter_egg_dialog_button")

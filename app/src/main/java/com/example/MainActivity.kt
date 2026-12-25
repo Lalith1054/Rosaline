@@ -17,6 +17,7 @@ import com.example.data.CloudBackupRepository
 import com.example.data.ProductRepository
 import com.example.data.SettingsPreferences
 import com.example.ui.LocalFlatButtonsEnabled
+import com.example.ui.LocalIconStyle
 import com.example.ui.ProductTrackerScreen
 import com.example.ui.ProductTrackerViewModel
 import com.example.ui.theme.LastDropTheme
@@ -63,7 +64,8 @@ class MainActivity : ComponentActivity() {
                 fontScale = uiState.userSettings.fontScale
             ) {
                 CompositionLocalProvider(
-                    LocalFlatButtonsEnabled provides uiState.flatButtonsEnabled
+                    LocalFlatButtonsEnabled provides uiState.flatButtonsEnabled,
+                    LocalIconStyle provides uiState.userSettings.selectedIconStyle
                 ) {
                     ProductTrackerScreen(viewModel = trackerViewModel)
                 }

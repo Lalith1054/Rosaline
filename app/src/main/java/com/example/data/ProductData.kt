@@ -75,6 +75,20 @@ enum class AppThemeOption(val displayName: String) {
     }
 }
 
+enum class AppIconStyle(val displayName: String) {
+    REGULAR("Regular"),
+    FILLED("Filled"),
+    BOLD("Bold"),
+    LIGHT("Light"),
+    THIN("Thin");
+
+    companion object {
+        fun fromName(name: String?): AppIconStyle {
+            return entries.firstOrNull { it.name == name } ?: REGULAR
+        }
+    }
+}
+
 data class UserSettings(
     val countStartDayAsDayOne: Boolean = false,
     val selectedTheme: AppThemeOption = AppThemeOption.CLASSIC_WHITE,
@@ -82,7 +96,8 @@ data class UserSettings(
     val githubRepo: String = com.example.BuildConfig.GITHUB_REPOSITORY.ifBlank { "lalith0918/Rosaline" },
     val customTags: List<String> = emptyList(),
     val fontScale: Float = 1.0f,
-    val selectedAppIcon: AppIconOption = AppIconOption.DEFAULT
+    val selectedAppIcon: AppIconOption = AppIconOption.DEFAULT,
+    val selectedIconStyle: AppIconStyle = AppIconStyle.REGULAR
 ) {
     val allAvailableTags: List<String>
         get() = (DefaultProductTags + customTags).distinctBy { it.lowercase() }
@@ -109,7 +124,8 @@ class SettingsPreferences(context: Context) {
             githubRepo = prefs.getString(KEY_GITHUB_REPO, defaultRepo)?.ifBlank { defaultRepo } ?: defaultRepo,
             customTags = loadCustomTags(),
             fontScale = prefs.getFloat(KEY_FONT_SCALE, 1.0f).coerceIn(0.85f, 1.25f),
-            selectedAppIcon = AppIconOption.fromName(prefs.getString(KEY_SELECTED_APP_ICON, AppIconOption.DEFAULT.name))
+            selectedAppIcon = AppIconOption.fromName(prefs.getString(KEY_SELECTED_APP_ICON, AppIconOption.DEFAULT.name)),
+            selectedIconStyle = AppIconStyle.fromName(prefs.getString(KEY_SELECTED_ICON_STYLE, AppIconStyle.REGULAR.name))
         )
     )
     val settingsFlow: StateFlow<UserSettings> = _settingsFlow.asStateFlow()
@@ -127,14 +143,6 @@ class SettingsPreferences(context: Context) {
             editor.putLong(KEY_LAST_CLOUD_SYNC, millis)
         }
         editor.apply()
-    }
-
-    fun getHomeGridViewEnabled(): Boolean {
-        return prefs.getBoolean(KEY_HOME_GRID_VIEW, false)
-    }
-
-    fun setHomeGridViewEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_HOME_GRID_VIEW, enabled).apply()
     }
 
     fun getFlatButtonsEnabled(): Boolean {
@@ -183,6 +191,11 @@ class SettingsPreferences(context: Context) {
         _settingsFlow.value = _settingsFlow.value.copy(selectedAppIcon = icon)
     }
 
+    fun setSelectedIconStyle(style: AppIconStyle) {
+        prefs.edit().putString(KEY_SELECTED_ICON_STYLE, style.name).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(selectedIconStyle = style)
+    }
+
     fun addCustomTag(newTag: String) {
         val cleaned = newTag.trim()
         if (cleaned.isEmpty()) return
@@ -211,6 +224,7 @@ class SettingsPreferences(context: Context) {
             .putString(KEY_CUSTOM_TAGS, cleanedTags.joinToString(CUSTOM_TAG_DELIMITER))
             .putFloat(KEY_FONT_SCALE, clampedScale)
             .putString(KEY_SELECTED_APP_ICON, cloudSettings.selectedAppIcon.name)
+            .putString(KEY_SELECTED_ICON_STYLE, cloudSettings.selectedIconStyle.name)
             .apply()
         _settingsFlow.value = UserSettings(
             countStartDayAsDayOne = cloudSettings.countStartDayAsDayOne,
@@ -219,7 +233,8 @@ class SettingsPreferences(context: Context) {
             githubRepo = cleanedRepo,
             customTags = cleanedTags,
             fontScale = clampedScale,
-            selectedAppIcon = cloudSettings.selectedAppIcon
+            selectedAppIcon = cloudSettings.selectedAppIcon,
+            selectedIconStyle = cloudSettings.selectedIconStyle
         )
     }
 
@@ -231,8 +246,8 @@ class SettingsPreferences(context: Context) {
         private const val KEY_CUSTOM_TAGS = "custom_product_tags"
         private const val KEY_FONT_SCALE = "app_font_scale"
         private const val KEY_SELECTED_APP_ICON = "selected_app_icon_option"
+        private const val KEY_SELECTED_ICON_STYLE = "selected_icon_style_option"
         private const val KEY_LAST_CLOUD_SYNC = "last_cloud_sync_millis"
-        private const val KEY_HOME_GRID_VIEW = "home_grid_view_enabled"
         private const val KEY_FLAT_BUTTONS = "flat_buttons_enabled"
         private const val CUSTOM_TAG_DELIMITER = "|||"
     }
